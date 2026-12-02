@@ -17,3 +17,11 @@ prompt.txt
 
 vendor/
 result*
+
+####== SLU Windows extractions (firmware blobs are vendor property; see docs/surface-ultra/windows-extractions.md) ==####
+extracted/
+*.img
+*.bin
+*.dll
+*.so
+*.exe
