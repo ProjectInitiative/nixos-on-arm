@@ -53,6 +53,32 @@ let
 
   surface-ultra-tools = callPackage ./surface-ultra-tools { inherit sources; };
 
+  # --- new (2026-12 batch): power button, ALS sensor hub, jack codec, SAPD
+  # LPS0, thermal SSDT, auto backlight, NVIDIA 620.73.04 N1X driver set ---
+  n1x-power-button = callPackage ./n1x-power-button {
+    inherit sources kernel kernelModuleMakeFlags;
+  };
+
+  n1x-spi-hid = callPackage ./n1x-spi-hid {
+    inherit sources kernel kernelModuleMakeFlags;
+  };
+
+  surface-ultra-audio-jack = callPackage ./surface-ultra-audio-jack {
+    inherit sources kernel kernelModuleMakeFlags;
+  };
+
+  n1x-sapd-lps0 = callPackage ./n1x-sapd-lps0 {
+    inherit sources kernel kernelModuleMakeFlags;
+  };
+
+  n1x-thermal-ssdt = callPackage ./n1x-thermal-ssdt { inherit sources; };
+
+  surface-ultra-backlight = callPackage ./surface-ultra-backlight { inherit sources; };
+
+  nvidia-n1x = callPackage ./nvidia-n1x.nix {
+    inherit sources kernel;
+  };
+
   kernelPatches = callPackage ./kernel-patches/slu-patches.nix {
     inherit ssamUartViaAggregator;
   };
@@ -66,6 +92,13 @@ in
     surface-ultra-ssam-helper
     n1x-thermald
     surface-ultra-tools
+    n1x-power-button
+    n1x-spi-hid
+    surface-ultra-audio-jack
+    n1x-sapd-lps0
+    n1x-thermal-ssdt
+    surface-ultra-backlight
+    nvidia-n1x
     kernelPatches
     ;
 
@@ -79,6 +112,12 @@ in
       surface-ultra-ssam-helper
       n1x-thermald
       surface-ultra-tools
+      n1x-power-button
+      n1x-spi-hid
+      surface-ultra-audio-jack
+      n1x-sapd-lps0
+      n1x-thermal-ssdt
+      surface-ultra-backlight
     ];
     meta = with lib; {
       description = "All out-of-tree modules, daemons and tools for the Microsoft Surface Laptop Ultra (NVIDIA RTX Spark N1X, aarch64)";

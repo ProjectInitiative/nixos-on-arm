@@ -40,9 +40,12 @@ with lib;
 let
   cfg = config.hardware.surface-laptop-ultra;
 
-  # Pinned sources + all packages, built against the configured kernel.
+  # Pinned sources + all packages. The out-of-tree modules must vermagic-match
+  # the booting kernel, so build them against the PATCHED kernel from
+  # boot.kernelPackages (config.kernelPackages default wraps
+  # cfg.kernelPackages with the SLU patchset + config).
   slu = pkgs.callPackage ../../packages/surface-ultra {
-    kernel = cfg.kernelPackages.kernel;
+    kernel = config.boot.kernelPackages.kernel;
     inherit (cfg) cameraFirmware ssamUartViaAggregator;
   };
 in
@@ -56,8 +59,34 @@ in
 
     kernelPackages = mkOption {
       type = types.raw;
-      default = pkgs.linuxPackages_latest;
-      description = "Kernel package set to patch and build out-of-tree modules against (linux 7.x)";
+      # linux_7_3.override { argsOverride } re-enters mainline.nix so the
+      # version bump actually applies (a plain kernel.override can't change
+      # the version — mainline.nix consumed `version` before the derivation
+      # existed). The result is a KERNEL derivation; config wraps it into a
+      # packages set via linuxPackagesFor below.
+      default = pkgs.linux_7_3.override {
+        argsOverride = {
+          # Patched vanilla kernel: bump 7.3.1 (nixpkgs) → 7.3.7 (kernel.org,
+          # current 7.3 LTS-line point release; ≥ 7.3.6 per the N1X port
+          # requirement). Do NOT jump to 7.4 — procfs/dma_fence_init
+          # breakage in nvidia-open.
+          version = "7.3.7";
+          # mainline.nix computes modDirVersion from the kernels-org.json
+          # version BEFORE merging argsOverride — must override it explicitly
+          # (and match the kernel Makefile: 7.3.7, NOT the padded 7.3.700).
+          modDirVersion = "7.3.7";
+          src = pkgs.fetchurl {
+            url = "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.7.tar.xz";
+            hash = "sha256-xMu5DBL5DVnkkyC5qwtee33gwV3Vbt5bwMgboWsw5Z0=";
+          };
+        };
+      };
+      description = ''
+        Kernel DERIVATION to build the SLU package set against and boot.
+        Default: linux_7_3 version-bumped to 7.3.7 via argsOverride (the SLU
+        patchset and nvidia-open 620.73.04 target 7.3.6+; do NOT jump to
+        7.4 — procfs/dma_fence_init breakage in nvidia-open).
+      '';
     };
 
     ssamUartViaAggregator = mkOption {
@@ -109,6 +138,88 @@ in
       description = "Install the userspace service scripts (touchpad rebind, backlights, sdw settle, key repeat)";
     };
 
+    nvmeSuspendQuirk = mkOption {
+      type = types.nullOr types.str;
+      default = "1344:5428";
+      description = ''
+        vendor:device for nvme.quirks=<vid>:<did>:simple_suspend — fixes the
+        13 W hot-sleep drain on this machine's Micron 4600 NVMe (from the
+        Windows PCI registry; WSL cannot see the device directly). null =
+        don't set the quirk.
+      '';
+    };
+
+    enablePowerButton = mkOption {
+      type = types.bool;
+      default = true;
+      description = ''
+        n1x_power_button (MSHW0040 GPIO pin 46 -> KEY_POWER). Requires
+        modprobe.blacklist=gpio_keys (default in this module's kernelParams)
+        or the floating pins 40/41 flood the input stack.
+      '';
+    };
+
+    enableSpiHidAls = mkOption {
+      type = types.bool;
+      default = true;
+      description = ''
+        n1x-spi-hid: HID-over-SPI sensor hub (_SB.SENH, EINT 190) exposing
+        the TCS3430 ambient light sensor as IIO "als" — required by the
+        automatic backlight and any future proximity behaviour.
+      '';
+    };
+
+    enableAudioJack = mkOption {
+      type = types.bool;
+      default = true;
+      description = ''
+        Out-of-tree snd-soc-rt721-sdca (v7.4-rc1 backport): on 7.3.x the
+        in-tree jack codec does not bind this machine's SoundWire RT721.
+        Shadows the in-tree module.
+      '';
+    };
+
+    enableSapdLps0 = mkOption {
+      type = types.bool;
+      default = true;
+      description = ''
+        n1x_sapd_lps0: replays the Windows Modern Standby _SB.SAPD _DSM
+        sequence in the suspend noirq phases (GIO0 pin 136 parity).
+      '';
+    };
+
+    enableThermalSsdt = mkOption {
+      type = types.bool;
+      default = true;
+      description = ''
+        Load the _TZ.NXTJ SoC-Tj safety-net SSDT via acpi_configfs at
+        sysinit (needs CONFIG_ACPI_CONFIGFS=m, set below). Only removable
+        by rebooting.
+      '';
+    };
+
+    useAutoBacklight = mkOption {
+      type = types.bool;
+      default = true;
+      description = ''
+        Use surface-ultra-backlight (n1x-edp-backlight + ikegam's auto patch:
+        lux->nits curve from the IIO als sensor, s2idle-resume DPCD re-apply)
+        instead of the plain gist script. Needs enableSpiHidAls for a working
+        sensor.
+      '';
+    };
+
+    enableNvidiaN1x = mkOption {
+      type = types.bool;
+      default = true;
+      description = ''
+        Wire hardware.nvidia to the packaged NVIDIA 620.73.04 N1X driver set
+        (aarch64 userspace + open kernel modules with omarchy patches
+        0003-0010, incl. the GB20B s2idle suspend fix). Sets
+        nixpkgs.config.nvidia.acceptLicense.
+      '';
+    };
+
     extraKernelParams = mkOption {
       type = types.listOf types.str;
       default = [ ];
@@ -128,39 +239,51 @@ in
     # Kernel & boot
     # ------------------------------------------------------------------
     boot = {
-      kernelPackages = mkDefault (cfg.kernelPackages.extend (
-        final: prev: {
-          kernel = prev.kernel.override {
-            # Patches 0001/0002 are mutually exclusive (same UART clock fix);
-            # 0001-0003 are skipped when ssam-helper modules carry the fix.
-            kernelPatches =
-              (prev.kernel.passthru.kernelPatches or [ ])
-              ++ slu.kernelPatches;
-            structuredExtraConfig = with lib.kernel; {
-              # Surface Aggregator Module (EC: battery, charger, thermal, fan)
-              SURFACE_AGGREGATOR = module;
-              SURFACE_AGGREGATOR_REGISTRY = module;
-              SURFACE_PLATFORM_PROFILE = module;
-              # MT7925 Wi-Fi/BT
-              MT7925E = module;
-              MT7925U = module;
-              BT_MTK = module;
-              # I2C HID (keyboard, touchpad, touchscreen)
-              I2C_HID_ACPI = module;
-              HID_MULTITOUCH = module;
-              # SoundWire audio (MT8901 AFE + RT1320/RT721).
-              # NOTE: SND_SOC_MT8901/SOUNDWIRE_MTK are Omarchy-kernel options
-              # (NVIDIA MT8901 series) — NOT in vanilla 7.3.1; kconfig errors
-              # on unknown options, so they are deliberately omitted.
-              SND_SOC_RT1320_SDW = module;
-              SND_SOC_RT721_SDCA_SDW = module;
-              # Serial: SERIAL_8250_MTK (SAM EC link UART glue) is NOT in
-              # vanilla 7.3.1 (Mediatek 8250 is Omarchy-kernel territory) —
-              # omitted to avoid the kconfig 'unused option' hard error.
+      # Wrap the version-bumped kernel (cfg.kernelPackages is linux_7_3 with
+      # argsOverride — a KERNEL derivation, not a packages set) into a full
+      # packages set, then extend it with the SLU patches + config. Every
+      # out-of-tree module and the NVIDIA driver build against THIS kernel
+      # (vermagic match with what boots).
+      kernelPackages = mkDefault (
+        (pkgs.linuxPackagesFor cfg.kernelPackages).extend (
+          final: prev: {
+            kernel = prev.kernel.override {
+              # Patches 0001/0002 are mutually exclusive (same UART clock fix);
+              # 0001-0003 are skipped when ssam-helper modules carry the fix.
+              kernelPatches =
+                (prev.kernel.passthru.kernelPatches or [ ])
+                ++ slu.kernelPatches;
+              structuredExtraConfig = with lib.kernel; {
+                # acpi_configfs: loads the \_TZ.NXTJ thermal safety-net SSDT
+                ACPI_CONFIGFS = module;
+                # Surface Aggregator Module (EC: battery, charger, thermal, fan)
+                SURFACE_AGGREGATOR = module;
+                SURFACE_AGGREGATOR_REGISTRY = module;
+                SURFACE_PLATFORM_PROFILE = module;
+                # MT7925 Wi-Fi/BT
+                MT7925E = module;
+                MT7925U = module;
+                BT_MTK = module;
+                # I2C HID (keyboard, touchpad, touchscreen)
+                I2C_HID_ACPI = module;
+                HID_MULTITOUCH = module;
+                # SoundWire audio (MT8901 AFE + RT1320/RT721).
+                # NOTE: SND_SOC_MT8901/SOUNDWIRE_MTK are Omarchy-kernel options
+                # (NVIDIA MT8901 series) — NOT in vanilla 7.3.x; kconfig errors
+                # on unknown options, so they are deliberately omitted.
+                SND_SOC_RT1320_SDW = module;
+                SND_SOC_RT721_SDCA_SDW = module;
+                # Serial: SERIAL_8250_MTK (SAM EC link UART glue) is NOT in
+                # vanilla 7.3.x (Mediatek 8250 is Omarchy-kernel territory) —
+                # omitted to avoid the kconfig 'unused option' hard error.
+                # GPU carveout memmap (n1x_carveout_memmap) needs these:
+                ZONE_DEVICE = yes;
+                DEVICE_PRIVATE = yes;
+              };
             };
-          };
-        }
-      ));
+          }
+        )
+      );
 
       # Out-of-tree modules. Load order enforced via modprobe softdeps below
       # (n1x_carveout_memmap before nvidia; sdw_pad_drive before
@@ -171,7 +294,11 @@ in
           slu.n1x-sdw-pads
         ]
         ++ optional cfg.useSsamHelperModules slu.surface-ultra-ssam-helper
-        ++ optional cfg.enableCamera slu.surface-ultra-camera;
+        ++ optional cfg.enableCamera slu.surface-ultra-camera
+        ++ optional cfg.enablePowerButton slu.n1x-power-button
+        ++ optional cfg.enableSpiHidAls slu.n1x-spi-hid
+        ++ optional cfg.enableAudioJack slu.surface-ultra-audio-jack
+        ++ optional cfg.enableSapdLps0 slu.n1x-sapd-lps0;
 
       # GRUB, NOT Limine: Limine 12.9.3 resets the Project Mu firmware before
       # drawing anything (likely init_memmap() + ConnectController(recursive);
@@ -210,11 +337,20 @@ in
           "initramfs_async=0"
           "zswap.enabled=0"
         ]
+        # Micron 4600 NVMe hot-sleep drain fix (13 W): simple_suspend quirk
+        # for the exact VID:DID read from the Windows PCI registry.
+        ++ optionals (cfg.nvmeSuspendQuirk != null) [
+          "nvme.quirks=${cfg.nvmeSuspendQuirk}:simple_suspend"
+        ]
         ++ cfg.extraKernelParams;
 
       # S0ix for the NVIDIA GPU (Windows parity for s2idle) + load-order contracts.
+      # NVreg_UseKernelSuspendNotifiers=1: the driver sequences suspend itself
+      # via kernel notifiers — nvidia-suspend/resume SERVICES (chvt 63 dance)
+      # are then redundant and masked below (avoids the 10-30 s post-resume
+      # keyboard freeze).
       extraModprobeConfig = ''
-        options nvidia NVreg_EnableS0ixPowerManagement=1
+        options nvidia NVreg_EnableS0ixPowerManagement=1 NVreg_UseKernelSuspendNotifiers=1
         options nvidia NVreg_OpenRmEnableUnsupportedGpus=1
         softdep nvidia pre: n1x_carveout_memmap
         softdep soundwire_mtk pre: sdw_pad_drive
@@ -227,25 +363,51 @@ in
         "nvidia_modeset"
         "nvidia_uvm"
         "nvidia_drm"
-      ];
+      ]
+      ++ optionals cfg.enablePowerButton [ "n1x_power_button" ]
+      ++ optionals cfg.enableSpiHidAls [ "n1x_spi_hid" ]
+      ++ optionals cfg.enableSapdLps0 [ "n1x_sapd_lps0" ]
+      # acpi_configfs must be loaded before the thermal-SSDT unit runs.
+      ++ optionals cfg.enableThermalSsdt [ "acpi_configfs" ];
     };
 
     # ------------------------------------------------------------------
     # GPU / video
     # ------------------------------------------------------------------
     services.xserver.videoDrivers = mkDefault [ "nvidia" ];
-    hardware.nvidia = mkIf (config.hardware.nvidia ? open) {
-      open = mkDefault true;
-      nvidiaSettings = mkDefault false;
-      # Power management off until suspend/resume is verified on this platform.
-      powerManagement.enable = mkDefault false;
-    };
+
+    # NVIDIA 620.73.04 N1X driver set (aarch64 userspace + open kernel modules
+    # with omarchy patches 0003-0010, built against this module's patched
+    # kernel). The unfree aarch64 .run userspace needs license acceptance.
+    nixpkgs.config.nvidia.acceptLicense = mkIf cfg.enableNvidiaN1x true;
+    hardware.nvidia = mkIf (config.hardware.nvidia ? open) (
+      {
+        open = mkDefault true;
+        nvidiaSettings = mkDefault false;
+        # Power management services are masked below; kernel suspend
+        # notifiers handle the sequence (NVreg_UseKernelSuspendNotifiers=1).
+        powerManagement.enable = mkDefault false;
+      }
+      // optionalAttrs cfg.enableNvidiaN1x {
+        package = mkDefault slu.nvidia-n1x;
+      }
+    );
     hardware.graphics.enable = mkDefault true;
+
+    # Mask the nvidia suspend/resume services: with kernel suspend notifiers
+    # the driver sequences suspend itself; the systemd-service path (chvt 63)
+    # causes the post-resume keyboard freeze on this platform.
+    systemd.services.nvidia-suspend = mkIf cfg.enableNvidiaN1x { enable = false; };
+    systemd.services.nvidia-resume = mkIf cfg.enableNvidiaN1x { enable = false; };
 
     # ------------------------------------------------------------------
     # Input: udev, libinput, hwdb
     # ------------------------------------------------------------------
     services.udev.extraRules = ''
+      # [capslock-led] the keyboard LED sits behind slow HID-over-I2C writes;
+      # the kbd-capslock trigger delays Caps Lock itself. Leave it unlinked.
+      # (surface-ultra-misc/keyboard/73-surface-capslock-led.rules)
+      ACTION=="add", SUBSYSTEM=="leds", KERNEL=="input*::capslock", ATTRS{name}=="MSHW0794:00 045E:0CC7 Keyboard", ATTR{trigger}="none"
       # [usb4] keep the USB4 tunnel root ports (NVIDIA 10de:22cf) out of runtime
       # suspend; while suspended, dock devices behind them do not enumerate.
       # (Approach from teo-casares; upstream file: surface-ultra-misc/usb4/)
@@ -295,6 +457,24 @@ in
         "${slu.sources.gist.ucmHiFiConf}";
     };
 
+    # eDP backlight — auto variant (lux->nits via the TCS3430 als sensor,
+    # s2idle-resume DPCD re-apply) or the plain gist script.
+    systemd.services.n1x-edp-backlight =
+      let
+        backlightPkg = if cfg.useAutoBacklight then slu.surface-ultra-backlight else slu.surface-ultra-tools;
+      in
+      mkIf cfg.enableTools {
+        description = "Surface Laptop Ultra eDP backlight daemon" + lib.optionalString cfg.useAutoBacklight " (automatic, als lux->nits)";
+        after = [ "multi-user.target" ];
+        wantedBy = [ "multi-user.target" ];
+        serviceConfig = {
+          ExecStart = "${backlightPkg}/bin/n1x-edp-backlight";
+          Restart = "on-failure";
+          RestartSec = 5;
+          StateDirectory = "n1x-edp-backlight";
+        };
+      };
+
     systemd.services.n1x-sdw-settle = mkIf cfg.enableTools {
       description = "One soft SoundWire link reset after the card appears";
       after = [ "sound.target" ];
@@ -318,6 +498,18 @@ in
         RestartSec = 5;
       };
     };
+
+    # _TZ.NXTJ SoC-Tj safety-net SSDT, loaded via acpi_configfs at sysinit
+    # (Before=n1x-thermald). systemd.packages (below) installs the upstream
+    # unit from the n1x-thermal-ssdt package.
+    systemd.packages = [ slu.n1x-thermal-ssdt ] ++ optionals cfg.enableTools [ slu.surface-ultra-tools ];
+    systemd.services.n1x-thermal-ssdt =
+      mkIf (cfg.enableThermald && cfg.enableThermalSsdt)
+        {
+          wantedBy = [ "sysinit.target" ];
+          after = [ "systemd-modules-load.service" ];
+          before = [ "n1x-thermald.service" ];
+        };
 
     # Sleep hook: disable wakeup on the I2C keyboard / touchpad / power button
     # for lid-closed suspends (bag wakeups), restore on resume. From
@@ -356,6 +548,5 @@ in
       };
     };
 
-    systemd.packages = optionals cfg.enableTools [ slu.surface-ultra-tools ];
   };
 }

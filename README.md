@@ -355,6 +355,13 @@ inputs.nixos-on-arm.url = "github:ProjectInitiative/nixos-on-arm";
 | `surface-ultra-camera` | MT8991 ISP modules (OV02C10 + VD55G1); needs `nvCCU.img` firmware |
 | `n1x-thermald` | skin ≤ 45 °C via CPU freq capping (Windows MPTF parity) |
 | `surface-ultra-tools` | touchpad PTP rebind, eDP/keyboard backlights, SoundWire settle |
+| `n1x-power-button` | power button (MSHW0040 pin 46 → KEY_POWER; ignores floating 40/41) |
+| `n1x-spi-hid` | HID-over-SPI sensor hub → TCS3430 ambient light sensor (IIO `als`) |
+| `surface-ultra-audio-jack` | RT721 SDCA jack codec backport from v7.4-rc1 (7.3 kernels) |
+| `n1x-sapd-lps0` | Modern Standby \_SB.SAPD _DSM sequence (GIO0 pin 136 parity) |
+| `n1x-thermal-ssdt` | \_TZ.NXTJ SoC-Tj safety-net SSDT via acpi_configfs |
+| `surface-ultra-backlight` | eDP backlight + automatic brightness (als lux→nits curve) |
+| `nvidia-n1x` | NVIDIA 620.73.04 (aarch64 userspace + open kernel modules with omarchy patches 0003-0010, incl. GB20B s2idle suspend fix) |
 
 GRUB (Limine resets the Project Mu firmware), proven kernel cmdline
 (`acpi_osi=!`, gpio_keys blacklist, s2idle), udev/hwdb/libinput quirks, and
@@ -363,6 +370,15 @@ load-order modprobe softdeps are all set by the module.
 References: [teo-casares' gist](https://gist.github.com/teo-casares/8b64949638e1952602a7f435bb34d5b8)
 (full porting write-up), [ikegam/surface-ultra-camera](https://github.com/ikegam/surface-ultra-camera),
 [ikegam/surface-ultra-misc](https://github.com/ikegam/surface-ultra-misc),
-[NVIDIA carveout tracker](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1521).
+[NVIDIA carveout tracker](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1521),
+[omarchy-pkgs #3898](https://github.com/omacom/omarchy-pkgs/pull/3898) (GB20B suspend fix).
+
+Kernel: vanilla 7.3.7 (nixpkgs `linuxPackages_7_3` version-bumped in-module) +
+the SLU patchset; do NOT jump to 7.4 (nvidia-open breakage). NVMe hot-sleep
+quirk: `nvme.quirks=1344:5428:simple_suspend` (Micron 4600, from the Windows
+PCI registry).
+
+Windows-parity checklist (validate after bare-metal boot):
+[docs/surface-ultra/windows-parity.md](docs/surface-ultra/windows-parity.md)
 
 Ad-hoc package builds: `nix build .#packages.aarch64-linux.surface-ultra-all`.
