@@ -44,10 +44,40 @@ status markers. Status: **[x]** wired in this repo · **[ ]** not wired yet ·
   energy_now` before/after). Target: wake in <2 s, drain <1.5 %/30 min.
 
 ### Battery / smart charging
-- Windows: charge limiting ("Smart charging" caps at 80 %).
-- Current: SSAM battery client exposes BAT1; no charge-limit control. **[ ]**
-- Validate: check SSAM instance surface (`ls /sys/bus/surface_aggregator/devices/`)
-  for a charge-limit-capable subsystem.
+- Windows: "Smart charging" caps at ~80 %, and adaptive charge-rate
+  management (slow trickle overnight / fast before typical unplugs) —
+  learned-usage behaviour, similar to macOS Optimized Battery Charging.
+- Current: SSAM battery client exposes BAT1; no charge-limit control wired.
+  **[ ]**
+- Linux route (post-boot):
+  1. Probe the SSAM EC for a charge-limit subsystem:
+     `ls /sys/bus/surface_aggregator/devices/` + dump battery client
+     sysfs — linux-surface's SAM drivers expose
+     `charge_control_start_threshold`/`_end_threshold` for some Surface
+     generations; if the SLU EC (fw 6.68.102-era) supports it, it shows in
+     `/sys/class/power_supply/BAT1/`.
+  2. If exposed: UPower ≥ 1.90 + GNOME 47+ honour
+     `charge_control_end_threshold` (Power Settings → Battery → "Maximize
+     charge"). Wire = nothing; just verify.
+  3. If NOT exposed: extend `n1x_ssam_clients` with an EC charge-limit
+     client (reverse the SAM command from the Windows
+     `surfacebatteryminiport`/`surfacebatteryclient` drivers — the
+     DriverStore copies we already have are the reference), and ship an
+     `n1x-charge-daemon` (stdlib Python, same shape as `n1x-thermald`):
+     cap at 80 % by default, raise to 100 % when `upower` reports an
+     imminent AC-unplug pattern (or on demand), trickle overnight.
+- Validate: charge to cap while plugged; `upower -d` shows state;
+  thresholds survive reboot.
+
+### Adaptive charge-rate / usage learning
+- Windows: learns wake/unplug patterns; pre-heats or slows charging
+  accordingly.
+- Current: nothing. **[ ]**
+- Linux route: the EC owns charge rate directly (we don't control the
+  current profile from Linux today). Practical parity = the daemon above
+  adjusting the *cap* on a schedule learned from `upower` history
+  (e.g. keep 100 % readiness only shortly before typical unplugs).
+  Mark as polish-tier; do the simple cap first.
 
 ### Thermal (skin temp + fan)
 - Windows: MPTF keeps skin ≤ 45 °C, EC-owned fan curves.
@@ -77,7 +107,16 @@ status markers. Status: **[x]** wired in this repo · **[ ]** not wired yet ·
 ## Camera & presence
 - Front (OV02C10) + IR (VD55G1) via `surface-ultra-camera` + nvCCU.img.
   **[x]** (needs firmware extracted from Windows partition)
-- Windows Hello face-auth parity: evaluate visage/libcamera on the IR node. **[ ]**
+- Windows Hello face-auth parity (the recogniser): evaluate
+  visage/libcamera on the IR node post-boot (gnome-shell
+  `org.gnome.settings-daemon.plugins.shutdown`-style PAM integration via
+  `pam_python`/`visage` module). **[ ]**
+- Windows Hello animation polish (the friendly blob/ring while
+  recognising): GNOME shows nothing by default. Route: small gnome-shell
+  extension listening to the PAM/auth state (or a `greetd`+regreet setup
+  with a themed greeter) that renders the ring/checkmark animation during
+  face-auth. Pure userspace polish — no driver dependency; do it after
+  visage works. **[ ]**
 - Camera privacy LED/shutter behavior: **[?]**
 
 ## Connectivity
