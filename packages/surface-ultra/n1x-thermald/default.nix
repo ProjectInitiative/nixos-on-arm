@@ -31,7 +31,8 @@
 
 runCommand "n1x-thermald-unstable-2026-12-04"
   {
-    nativeBuildInputs = [ ];
+    # python3 is needed at build time by patchShebangs (script shebang fix).
+    nativeBuildInputs = [ python3 ];
     meta = with lib; {
       description = "Skin-temperature / SoC-power controller for the Surface Laptop Ultra (N1X) — keeps skin ≤ 45 °C via CPU frequency capping";
       platforms = [ "aarch64-linux" ];
@@ -41,6 +42,8 @@ runCommand "n1x-thermald-unstable-2026-12-04"
   ''
     mkdir -p $out/bin $out/lib/systemd/system
     install -Dm755 ${sources.surface-ultra-misc}/thermal/n1x-thermald $out/bin/n1x-thermald
+    # python3 must be in PATH for patchShebangs to work — without it the
+    # shebang stayed /usr/bin/python3 and systemd exec failed 203/ENOENT.
     patchShebangs $out/bin/n1x-thermald
     # Wrap: upstream relies on bare /usr/bin/python3; the daemon needs only
     # the stdlib, so the plain python3 interpreter suffices.
