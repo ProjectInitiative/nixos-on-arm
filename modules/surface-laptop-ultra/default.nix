@@ -46,7 +46,7 @@ let
   # cfg.kernelPackages with the SLU patchset + config).
   slu = pkgs.callPackage ../../packages/surface-ultra {
     kernel = config.boot.kernelPackages.kernel;
-    inherit (cfg) cameraFirmware ssamUartViaAggregator;
+    inherit (cfg) cameraFirmware ssamUartViaAggregator enableMt8901Platform;
   };
 in
 {
@@ -88,13 +88,22 @@ in
       '';
     };
 
+    enableMt8901Platform = mkOption {
+      type = types.bool;
+      default = false;
+      description = ''
+        Apply the opt-in NVIDIA/MediaTek MT8901 patch series for ACPI I2C,
+        pinctrl/GPIO/EINT, xHCI and SSPM. Requires build and hardware review;
+        Power Wrap and SoundWire audio are excluded.
+      '';
+    };
+
     ssamUartViaAggregator = mkOption {
       type = types.bool;
       default = false;
       description = ''
-        Use the surface_aggregator baud-halving quirk (kernel patch 0002)
-        instead of the 8250_mtk clock-frequency fix (0001). Exactly one is
-        applied either way. Prefer the default (0001, upstreamable).
+        Reserved for future use with a kernel that provides the NVDA0240
+        8250_mtk transport. Vanilla Linux 7.3.x lacks that driver.
       '';
     };
 
@@ -105,7 +114,8 @@ in
         Use ikegam's ssam-helper out-of-tree modules (n1x_ssam_uartclk +
         n1x_ssam_clients) with STOCK in-tree SSAM drivers instead of the
         kernel-patch approach. Update-resilient: nothing in-tree is replaced.
-        When true, kernel patches 0001/0002/0003 are skipped.
+        When true, kernel patch 0003 (platform registry) is skipped; UART
+        fixes remain disabled for vanilla 7.3.x.
       '';
     };
 
@@ -267,12 +277,20 @@ in
         (pkgs.linuxPackagesFor cfg.kernelPackages).extend (
           final: prev: {
             kernel = prev.kernel.override {
-              # Patches 0001/0002 are mutually exclusive (same UART clock fix);
-              # 0001-0003 are skipped when ssam-helper modules carry the fix.
+              # The vanilla 7.3.x target lacks the N1X 8250_mtk UART driver,
+              # so UART patches are not applicable. 0003 is skipped when
+              # ssam-helper modules replace in-tree SSAM clients.
               kernelPatches =
                 (prev.kernel.passthru.kernelPatches or [ ])
                 ++ slu.kernelPatches;
-              structuredExtraConfig = with lib.kernel; {
+              structuredExtraConfig = with lib.kernel; ({
+                # MT8901 ACPI-only drivers (001x series). Seeding these works
+                # even though the mediatek Kconfig menu is gated on
+                # ARCH_MEDIATEK (N1X does not select it); relaxing that menu
+                # instead exposes ~30 prompts nixpkgs' scripted config cannot
+                # answer, so the menu dependency is left untouched.
+                PINCTRL_MT8901 = yes;   # GPIO/EINT controller (NVDA9221)
+                MTK_SSPM_CI = yes;      # SSPM mailbox (firmware comms)
                 # acpi_configfs: loads the \_TZ.NXTJ thermal safety-net SSDT
                 ACPI_CONFIGFS = module;
                 # Surface Aggregator Module (EC: battery, charger, thermal, fan)
@@ -298,7 +316,12 @@ in
                 # GPU carveout memmap (n1x_carveout_memmap) needs these:
                 ZONE_DEVICE = yes;
                 DEVICE_PRIVATE = yes;
-              };
+              } // optionalAttrs cfg.enableMt8901Platform {
+                # ACPI-only drivers added by the 001x MT8901 series; N1X does
+                # not set ARCH_MEDIATEK so the Kconfig defaults stay off.
+                PINCTRL_MT8901 = yes;   # GPIO/EINT controller (NVDA9221)
+                MTK_SSPM_CI = yes;      # SSPM mailbox (firmware comms)
+              });
             };
           }
         )

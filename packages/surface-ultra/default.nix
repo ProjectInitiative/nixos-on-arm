@@ -28,6 +28,7 @@
   # Use the DKMS-style aggregator baud quirk (kernel patch 0002) instead of
   # the 8250_mtk clock-frequency fix (0001).
   ssamUartViaAggregator ? false,
+  enableMt8901Platform ? false,
 }:
 
 let
@@ -89,7 +90,7 @@ let
   };
 
   kernelPatches = callPackage ./kernel-patches/slu-patches.nix {
-    inherit ssamUartViaAggregator;
+    inherit ssamUartViaAggregator enableMt8901Platform;
   };
 in
 {

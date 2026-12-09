@@ -1,0 +1,23 @@
+From: NVIDIA/Omarchy N1X platform patch series (imported for Surface Laptop Ultra)
+Subject: [PATCH] gpiolib-acpi: route debounce through warn-only wrapper
+
+Imported unchanged from NVIDIA/Omarchy 1000-n1x-mediatek-platform.patch,
+component 7/18 .
+Apply in numeric order with the rest of the 001x series.
+
+diff --git a/drivers/gpio/gpiolib-acpi-core.c b/drivers/gpio/gpiolib-acpi-core.c
+index 220f0ac420..a8673d6813 100644
+--- a/drivers/gpio/gpiolib-acpi-core.c
++++ b/drivers/gpio/gpiolib-acpi-core.c
+@@ -1057,10 +1057,7 @@ int acpi_dev_gpio_irq_wake_get_by(struct acpi_device *adev, const char *con_id,
+ 			if (ret < 0)
+ 				return ret;
+ 
+-			/* ACPI uses hundredths of milliseconds units */
+-			ret = gpio_set_debounce_timeout(desc, info.debounce * 10);
+-			if (ret)
+-				return ret;
++			acpi_gpio_set_debounce_timeout(desc, info.debounce);
+ 
+ 			irq_flags = acpi_dev_get_irq_type(info.triggering,
+ 							  info.polarity);

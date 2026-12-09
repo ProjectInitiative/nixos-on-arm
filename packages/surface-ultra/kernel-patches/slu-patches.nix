@@ -4,33 +4,65 @@
 # linux-omarchy 7.2.8/7.3). Sources vendored in vendor/surface-ultra/
 # (gist revision 219814edf9563ba2e91f16bb0a75eea6f31cdbdb).
 #
-# IMPORTANT: patches 0001 and 0002 are MUTUALLY EXCLUSIVE — both fix the
-# same 26 MHz vs 52 MHz UART clock mismatch for the SAM EC (NVDA0240).
-# Enable exactly one:
-#   - 0001 (preferred, upstreamable): 8250_mtk honours _DSD
-#     "clock-frequency" / 52 MHz for NVDA0240. Staged upstream by
-#     teo-casares; requires rebuilding 8250_mtk (=y).
-#   - 0002 (fallback): surface_aggregator halves the ACPI baud rate for
-#     NVDA0240. This is what the Omarchy DKMS package actually ships.
+# The baseline is vanilla Linux 7.3.x. The opt-in MT8901 patch series adds
+# selected N1X controller support but does not include NVDA0240/8250_mtk;
+# UART transport patches remain disabled for this kernel target.
 {
   lib,
-  # Use the DKMS-style aggregator baud quirk instead of the 8250_mtk fix.
+  # Opt-in only when target kernel provides working NVDA0240 UART support.
   ssamUartViaAggregator ? false,
+  enableMt8901Platform ? false,
 }:
 
 let
   allPatches = {
     "0001-8250_mtk-NVDA0240-52mhz-clock.patch" = {
-      enable = !ssamUartViaAggregator;
-      comment = "8250_mtk: real 52 MHz UART clock for NVDA0240 (SAM EC serial link)";
+      enable = false;
+      comment = "Not applicable: 8250_mtk/NVDA0240 support is absent from vanilla Linux 7.3.x";
     };
     "0002-surface_aggregator-NVDA0240-baud-quirk.patch" = {
-      enable = ssamUartViaAggregator;
-      comment = "surface_aggregator: halve baud on NVDA0240 (alternative to 0001)";
+      enable = false;
+      comment = "Not applicable: vanilla Linux 7.3.x lacks the NVDA0240/8250_mtk transport";
+    };
+    "0010-n1x-mediatek-xhci.patch" = {
+      enable = enableMt8901Platform;
+      comment = "N1X prerequisite: xHCI USB3 bulk streams and LPM";
+    };
+    "0011-n1x-mediatek-pinctrl-gpio-acpi.patch" = {
+      enable = enableMt8901Platform;
+      comment = "N1X prerequisites: MediaTek pinctrl GPIO ranges and ACPI support";
+    };
+    "0012-n1x-mediatek-pinctrl-mt8901.patch" = {
+      enable = enableMt8901Platform;
+      comment = "N1X MT8901 pinctrl/GPIO controller";
+    };
+    "0013-n1x-mediatek-xhci-hub.patch" = {
+      enable = enableMt8901Platform;
+      comment = "N1X MT89xx xHCI hub support";
+    };
+    "0014-n1x-mediatek-i2c-mt65xx.patch" = {
+      enable = enableMt8901Platform;
+      comment = "N1X ACPI/MT8901 I2C and firmware-managed clocks";
+    };
+    "0015-n1x-mediatek-gpiolib-acpi.patch" = {
+      enable = enableMt8901Platform;
+      comment = "N1X ACPI GPIO interrupt routing";
+    };
+    "0016-n1x-mediatek-pinctrl-eint-wake.patch" = {
+      enable = enableMt8901Platform;
+      comment = "N1X MT8901 ACPI wake-event EINT support";
+    };
+    "0017-n1x-mediatek-pinctrl-bus-hold.patch" = {
+      enable = enableMt8901Platform;
+      comment = "MT8901 pinconf bus-hold and GPIO programming support";
+    };
+    "0018-n1x-mediatek-sspm-ci.patch" = {
+      enable = enableMt8901Platform;
+      comment = "N1X SSPM mailbox control interface (Power Wrap excluded)";
     };
     "0003-surface_aggregator_registry-MSHW0733.patch" = {
-      enable = true;
-      comment = "SSAM platform hub entry for Surface Laptop Ultra (battery + AC)";
+      enable = !enableMt8901Platform;
+      comment = "SSAM platform hub entry for Surface Laptop Ultra (battery + AC); disabled until the NVDA0240 transport is integrated";
     };
     "0004-hid-multitouch-04f3-3358-mt_cls_win_8.patch" = {
       enable = true;
