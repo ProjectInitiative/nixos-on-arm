@@ -358,10 +358,11 @@ inputs.nixos-on-arm.url = "github:ProjectInitiative/nixos-on-arm";
 | `n1x-power-button` | power button (MSHW0040 pin 46 → KEY_POWER; ignores floating 40/41) |
 | `n1x-spi-hid` | HID-over-SPI sensor hub → TCS3430 ambient light sensor (IIO `als`) |
 | `surface-ultra-audio-jack` | RT721 SDCA jack codec backport from v7.4-rc1 (7.3 kernels) |
-| `n1x-sapd-lps0` | Modern Standby \_SB.SAPD _DSM sequence (GIO0 pin 136 parity) |
+| `n1x-sapd-lps0` | Experimental Modern Standby \_SB.SAPD _DSM sequence (off by default) |
+| `n1x-wake-timer` | spare GTDT timer wakes every two hours; sleep hook re-suspends if lid state is unchanged |
 | `n1x-thermal-ssdt` | \_TZ.NXTJ SoC-Tj safety-net SSDT via acpi_configfs |
 | `surface-ultra-backlight` | eDP backlight + automatic brightness (als lux→nits curve) |
-| `nvidia-n1x` | NVIDIA 620.73.04 (aarch64 userspace + open kernel modules with omarchy patches 0003-0010, incl. GB20B s2idle suspend fix) |
+| `nvidia-n1x` | NVIDIA 620.85.02 (aarch64 userspace + open modules; omarchy patches 0003-0007, 0009-0011) |
 
 GRUB (Limine resets the Project Mu firmware), proven kernel cmdline
 (`acpi_osi=!`, gpio_keys blacklist, s2idle), udev/hwdb/libinput quirks, and
@@ -371,12 +372,15 @@ References: [teo-casares' gist](https://gist.github.com/teo-casares/8b64949638e1
 (full porting write-up), [ikegam/surface-ultra-camera](https://github.com/ikegam/surface-ultra-camera),
 [ikegam/surface-ultra-misc](https://github.com/ikegam/surface-ultra-misc),
 [NVIDIA carveout tracker](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1521),
-[omarchy-pkgs #3898](https://github.com/omacom/omarchy-pkgs/pull/3898) (GB20B suspend fix).
+[NVIDIA GB20B suspend issue #1577](https://github.com/NVIDIA/open-gpu-kernel-modules/issues/1577),
+[latest omarchy-pkgs NVIDIA patch set](https://github.com/omacom/omarchy-pkgs/commit/c43e20d049889de9fbd0b720bf60e7b6bfdf98f5).
 
-Kernel: vanilla 7.3.7 (nixpkgs `linuxPackages_7_3` version-bumped in-module) +
-the SLU patchset; do NOT jump to 7.4 (nvidia-open breakage). NVMe hot-sleep
-quirk: `nvme.quirks=1344:5428:simple_suspend` (Micron 4600, from the Windows
-PCI registry).
+Kernel: vanilla 7.3.8 (nixpkgs `linuxPackages_7_3` version-bumped in-module) +
+the SLU patchset; do NOT jump to 7.4 (nvidia-open breakage). The two-hour
+s2idle reset mitigation is a GTDT timer plus systemd sleep hook, not an RTC
+alarm or a fix for the underlying reset. The Micron 4600 NVMe quirk is
+configurable and should only be enabled after verifying the installed SSD's
+PCI vendor/device IDs.
 
 Windows-parity checklist (validate after bare-metal boot):
 [docs/surface-ultra/windows-parity.md](docs/surface-ultra/windows-parity.md)

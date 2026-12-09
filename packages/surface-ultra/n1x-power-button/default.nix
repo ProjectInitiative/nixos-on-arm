@@ -1,6 +1,6 @@
 # n1x-power-button — Surface Laptop Ultra (N1X) power button driver (out-of-tree)
 #
-# From ikegam/surface-ultra-misc (power-button/), commit-pinned 2026-11-12.
+# From ikegam/surface-ultra-misc (power-button/), commit-pinned 2026-12-04.
 #
 # The buttons sit behind ACPI MSHW0040 (\_SB.MSBT). On x86 Surfaces,
 # soc_button_array turns them into gpio-keys devices, but that driver is
@@ -25,7 +25,7 @@
 
 stdenv.mkDerivation {
   pname = "n1x-power-button";
-  version = "unstable-2026-11-12";
+  version = "unstable-2026-12-04";
 
   src = sources.surface-ultra-misc + "/power-button";
 

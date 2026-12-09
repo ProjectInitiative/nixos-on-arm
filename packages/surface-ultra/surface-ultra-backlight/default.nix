@@ -30,7 +30,7 @@
 
 stdenvNoCC.mkDerivation {
   pname = "surface-ultra-backlight";
-  version = "unstable-2026-11-12";
+  version = "unstable-2026-12-04";
 
   # The patch targets the gist version of 2026-10-28. Our gist pin's
   # n1xEdpBacklight fetchurl hash drifts if teo revises the file — same

@@ -1,6 +1,6 @@
 # surface-ultra-ssam-helper — SSAM UART clock + client modules (out-of-tree)
 #
-# From ikegam/surface-ultra-misc (ssam-helper/), commit-pinned 2026-11-12.
+# From ikegam/surface-ultra-misc (ssam-helper/), commit-pinned 2026-12-04.
 # Two NEW, self-contained out-of-tree modules; nothing in-tree is replaced:
 #
 #   n1x_ssam_uartclk — sets the real 52 MHz clock of the SAM EC UART
@@ -32,7 +32,7 @@
 
 stdenv.mkDerivation {
   pname = "surface-ultra-ssam-helper";
-  version = "unstable-2026-11-12";
+  version = "unstable-2026-12-04";
 
   src = sources.surface-ultra-misc + "/ssam-helper";
 

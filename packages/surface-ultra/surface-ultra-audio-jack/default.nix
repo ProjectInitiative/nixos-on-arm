@@ -1,6 +1,6 @@
 # surface-ultra-audio-jack — RT721 SDCA SoundWire jack codec (out-of-tree)
 #
-# From ikegam/surface-ultra-misc (audio-jack/), commit-pinned 2026-11-12.
+# From ikegam/surface-ultra-misc (audio-jack/), commit-pinned 2026-12-04.
 # Upstream rt721-sdca backported from Linux v7.4-rc1, built for 7.3 kernels:
 # on 7.3.x the in-tree SND_SOC_RT721_SDCA_SDW module exists but does not
 # bind the Surface Laptop Ultra's jack codec (SDCA function discovery changed
@@ -22,7 +22,7 @@
 
 stdenv.mkDerivation {
   pname = "surface-ultra-audio-jack";
-  version = "unstable-2026-11-12";
+  version = "unstable-2026-12-04";
 
   src = sources.surface-ultra-misc + "/audio-jack";
 

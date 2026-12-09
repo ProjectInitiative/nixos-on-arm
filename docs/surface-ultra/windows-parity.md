@@ -35,12 +35,17 @@ status markers. Status: **[x]** wired in this repo · **[ ]** not wired yet ·
 
 ### Fast sleep/wake (Modern Standby parity)
 - Windows: s2idle entry <~1 s, exit <~1 s, 13 W-ish hot-sleep drain.
-- Current: `mem_sleep_default=s2idle`, NVMe `1344:5428:simple_suspend` quirk,
-  `NVreg_EnableS0ixPowerManagement=1` + kernel suspend notifiers,
-  `nvidia-suspend/resume` services masked, `n1x-sapd-lps0` (SAPD _DSM
-  sequence), lid-wakeup hook. **[x]**
-- Validate: `sudo journalctl -b -u systemd-suspend` + `perf` the entry;
-  measure drain over 30 min suspended (`/sys/class/power_supply/BAT1/
+- Current: `mem_sleep_default=s2idle`, NVIDIA S0ix + kernel suspend
+  notifiers, `nvidia-suspend/resume` services masked, and the optional NVMe
+  `simple_suspend` quirk (only for a verified matching SSD). `n1x-wake-timer`
+  arms a spare GTDT timer every two hours; its sleep hook re-suspends after a
+  timer wake if the lid state is unchanged. This is a workaround for the
+  documented SoC reset after very long s2idle sleeps, not an RTC alarm or a
+  root-cause fix. `n1x-sapd-lps0` is experimental and off by default. **[x]**
+- Validate: first test the hook with a short `wakeTimerPeriod`, then verify
+  automatic re-suspend and lid-open cancellation; finally test a long sleep
+  and inspect `/var/log/n1x-sleep.log` plus `journalctl -b -u systemd-suspend`.
+  Measure drain over 30 min suspended (`/sys/class/power_supply/BAT1/
   energy_now` before/after). Target: wake in <2 s, drain <1.5 %/30 min.
 
 ### Battery / smart charging

@@ -27,7 +27,7 @@
 
 stdenv.mkDerivation {
   pname = "n1x-spi-hid";
-  version = "unstable-2026-11-12";
+  version = "unstable-2026-12-04";
 
   src = sources.surface-ultra-misc + "/als";
 

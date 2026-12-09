@@ -332,7 +332,8 @@
         surface-ultra-all = self.packages.${system}.surface-ultra.all;
         inherit (self.packages.${system}.surface-ultra)
           n1x-carveout n1x-sdw-pads surface-ultra-camera
-          surface-ultra-ssam-helper n1x-thermald surface-ultra-tools;
+          surface-ultra-ssam-helper n1x-thermald n1x-wake-timer
+          surface-ultra-tools;
         surface-ultra-kernel-patches = self.packages.${system}.surface-ultra.kernelPatches;
 
         # --- FriendlyElec NanoPi NEO3 Plus ---

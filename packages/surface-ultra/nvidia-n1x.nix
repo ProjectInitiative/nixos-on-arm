@@ -1,19 +1,20 @@
-# nvidia-n1x — NVIDIA 620.73.04 for the Surface Laptop Ultra (N1X, aarch64)
+# nvidia-n1x — NVIDIA 620.85.02 for the Surface Laptop Ultra (N1X, aarch64)
 #
 # Reuses nixpkgs' nvidia-x11/generic.nix (which supports aarch64 via
-# sha256_aarch64) with the omacom/omarchy-pkgs ARM patch set 0003-0010 for
-# the N1X (pinned from PR #3898 state, incl. the merged GB20B s2idle suspend
-# fix — NVIDIA/open-gpu-kernel-modules #1577):
+# sha256_aarch64) with the omacom/omarchy-pkgs ARM patch set 0003-0007,
+# 0009-0011 for the N1X (pinned at 2026-12-08):
 #
 #   0003 set OLED/eDP brightness over AUX
 #   0004 drive both displays of a dock on one N1X USB4 port
 #   0005 retrain the link after the sink was unplugged
 #   0006 set a mode afresh on a sink that comes back through a USB4 tunnel
 #   0007 train a tunnelled link again when the sink cannot decode it
-#   0008 free the semaphore surface callback when the waiter is already signalled
 #   0009 report USB-C connectors as DisplayPort
-#   0010 allow system suspend on GB20B (THE s2idle fix — without it every
-#        s2idle attempt aborts with NVRM: PM suspend notifier failed: 0x56)
+#   0010 allow system suspend on GB20B (s2idle fix; retained by upstream's
+#        620.85.02 ARM patch set)
+#   0011 publish display events without waiting for DRM locks (avoids 3 s flip
+#        timeouts during suspend/resume, DPMS, and hotplug)
+# NVIDIA 620.85.02 includes the former 0008 fix upstream.
 #
 # The open kernel modules build from the open-gpu-kernel-modules GitHub tree
 # (patch paths match); userspace comes from NVIDIA's official aarch64 .run.
@@ -34,21 +35,21 @@
 let
   # kernelModuleMakeFlags as the linuxPackages scope would provide it
   # (linux-kernels.nix: kernel.commonMakeFlags ++ KBUILD_OUTPUT).
-  kernelModuleMakeFlags =
-    kernel.commonMakeFlags
-    ++ [ "KBUILD_OUTPUT=${kernel.dev}/lib/modules/${kernel.modDirVersion}/build" ];
+  kernelModuleMakeFlags = kernel.commonMakeFlags ++ [
+    "KBUILD_OUTPUT=${kernel.dev}/lib/modules/${kernel.modDirVersion}/build"
+  ];
 
   # generic.nix is a two-stage function: version/hash args -> scope -> drv.
   genericN1x = import (pkgs.path + "/pkgs/os-specific/linux/nvidia-x11/generic.nix") {
-    version = "620.73.04";
+    version = "620.85.02";
 
     # x86_64 is not a target of this package set; the attr is required but
     # never read on aarch64.
     sha256_64bit = null;
-    sha256_aarch64 = "sha256-45QZFS3Hs9hN4tKRrfmripADVpZQqksB7pAEZaS+XkA=";
+    sha256_aarch64 = "sha256-h30YwEDEoCJG7wpY3zQ9xgajWTrbn8NCvEnm/Tb4vfI=";
 
     # open-gpu-kernel-modules GitHub tag (kernel-modules.nix fetches by tag+hash).
-    openSha256 = "sha256-+GPU2bXC/QWZTt0eH3dTvI0bMAta1GCdU2WFI4E4LWE=";
+    openSha256 = "sha256-pMAfJikevW482raBJdRBfqMwP9tJemA2znTVJRumPCo=";
 
     useSettings = false;
     usePersistenced = false;
@@ -61,9 +62,9 @@ let
       patch0005
       patch0006
       patch0007
-      patch0008
       patch0009
       patch0010
+      patch0011
     ];
 
     broken = false;

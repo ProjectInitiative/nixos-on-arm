@@ -1,6 +1,6 @@
 # n1x-thermald — skin-temperature / SoC-power controller (Surface Laptop Ultra)
 #
-# From ikegam/surface-ultra-misc (thermal/), commit-pinned 2026-11-12.
+# From ikegam/surface-ultra-misc (thermal/), commit-pinned 2026-12-04.
 #
 # Linux does nothing here by default: none of the ACPI thermal zones has a
 # trip point, and under sustained CPU load the SoC draws 64-68 W with Tj
@@ -29,7 +29,7 @@
   sources,
 }:
 
-runCommand "n1x-thermald-unstable-2026-11-12"
+runCommand "n1x-thermald-unstable-2026-12-04"
   {
     nativeBuildInputs = [ ];
     meta = with lib; {

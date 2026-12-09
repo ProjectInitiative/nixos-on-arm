@@ -10,13 +10,12 @@
 #     API reports (revision 219814edf... recorded 2026-11-13). Upstreaming
 #     any file changes its raw_url, so a drift fails the hash — deliberate:
 #     SLU patches are kernel-version-sensitive and must not float silently.
-#   - ikegam/surface-ultra-camera @ e95a232 (2026-11-10): MT8991 camera ISP
-#   - ikegam/surface-ultra-misc   @ 4d00dbc (2026-11-12): thermald, ssam-helper,
-#     power button, suspend hooks, USB4 rules
-#   - omacom/omarchy-pkgs @ 77b9d8d9 (2026-11-28, PR #3898 merged): NVIDIA
-#     open-kernel-module ARM patches 0003-0010 (incl. GB20B s2idle suspend fix)
-#   - NVIDIA 620.73.04 kernel module source (github tag) + aarch64 userspace
-#     .run + open-gpu-kernel-modules github tarball for the kernel build
+#   - ikegam/surface-ultra-camera @ ab9c751 (2026-11): MT8991 camera ISP
+#   - ikegam/surface-ultra-misc   @ 8941bf6 (2026-12-04): includes the tested
+#     GTDT wake timer and sleep hook, plus updated platform drivers/tools
+#   - omacom/omarchy-pkgs @ c43e20d (2026-12-08): NVIDIA 620.85.02 ARM patch
+#     set 0003-0007, 0009-0011 (0008 is included upstream in 620.85.02)
+#   - NVIDIA 620.85.02 aarch64 userspace and open-gpu-kernel-modules tree
 #
 # To update: `nix store prefetch-file --unpack <url> --json` to pre-compute a
 # hash, or bump the pin and copy the "got: sha256-…" from the build error.
@@ -29,7 +28,8 @@ let
   gistBase = "https://gist.githubusercontent.com/teo-casares/8b64949638e1952602a7f435bb34d5b8/raw";
 
   # Per-file pinned fetch of the gist artifacts.
-  gistFile = name: hash:
+  gistFile =
+    name: hash:
     fetchurl {
       url = gistBase + "/${name}";
       inherit hash;
@@ -69,62 +69,42 @@ in
     n1xDkmsGuard = gistFile "n1x-dkms-guard" "sha256-xeI1CB6kz+pSUozz0FfglZVUxduLffh8KwCccTor0/w=";
   };
 
-  # --- omarchy-pkgs NVIDIA ARM patches (PR #3898 state) ---------------------
-  # Patches for NVIDIA-kernel-module-source-620.73.04 built on aarch64 N1X.
-  # Patch paths are src/nvidia/... (github open-gpu-kernel-modules layout),
-  # so they apply unmodified to the ogkm tree.
+  # --- omarchy-pkgs NVIDIA ARM patches (620.85.02, pinned 2026-12-08) ----
+  # Patch paths match NVIDIA's open-gpu-kernel-modules source tree.
   nvidia = {
     inherit fetchurl;
 
-    kernelModuleSource = fetchurl {
-      url = "https://download.nvidia.com/XFree86/NVIDIA-kernel-module-source/NVIDIA-kernel-module-source-620.73.04.tar.xz";
-      hash = "sha256-OhB7MbItb1yNo05eIqZuOMzbepLuIyZtDgZNO5Y1yT8=";
-    };
-
-    utilsAarch64 = fetchurl {
-      url = "https://download.nvidia.com/XFree86/Linux-aarch64/620.73.04/NVIDIA-Linux-aarch64-620.73.04.run";
-      hash = "sha256-45QZFS3Hs9hN4tKRrfmripADVpZQqksB7pAEZaS+XkA=";
-    };
-
-    # open-gpu-kernel-modules github tag (kernel build tree; patch paths match)
-    openGpuKernelModules = fetchFromGitHub {
-      owner = "NVIDIA";
-      repo = "open-gpu-kernel-modules";
-      rev = "620.73.04";
-      hash = "sha256-+GPU2bXC/QWZTt0eH3dTvI0bMAta1GCdU2WFI4E4LWE=";
-    };
-
     patch0003 = fetchurl {
-      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/77b9d8d9b68d54df4bab7aa18435a809e104c5b8/pkgbuilds/nvidia-open-dkms/0003-set-oled-edp-brightness-over-aux.patch";
+      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/c43e20d049889de9fbd0b720bf60e7b6bfdf98f5/pkgbuilds/nvidia-open-dkms/0003-set-oled-edp-brightness-over-aux.patch";
       hash = "sha256-ghB5sNOiS1fqpxh3cEBPrrpQtC3r5Bh+QyQCo1ag1WI=";
     };
     patch0004 = fetchurl {
-      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/77b9d8d9b68d54df4bab7aa18435a809e104c5b8/pkgbuilds/nvidia-open-dkms/0004-drive-both-displays-of-a-dock-on-one-n1x-usb4-port.patch";
+      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/c43e20d049889de9fbd0b720bf60e7b6bfdf98f5/pkgbuilds/nvidia-open-dkms/0004-drive-both-displays-of-a-dock-on-one-n1x-usb4-port.patch";
       hash = "sha256-nJJEojaPsTsX268W+8kuEH3VF7ji/XyA7tNhs0+AFWQ=";
     };
     patch0005 = fetchurl {
-      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/77b9d8d9b68d54df4bab7aa18435a809e104c5b8/pkgbuilds/nvidia-open-dkms/0005-retrain-the-link-after-the-sink-was-unplugged.patch";
+      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/c43e20d049889de9fbd0b720bf60e7b6bfdf98f5/pkgbuilds/nvidia-open-dkms/0005-retrain-the-link-after-the-sink-was-unplugged.patch";
       hash = "sha256-bcaroKW0OJA5dYVB0BiWGjpPtc2MhEaplNHIVEJy0Ew=";
     };
     patch0006 = fetchurl {
-      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/77b9d8d9b68d54df4bab7aa18435a809e104c5b8/pkgbuilds/nvidia-open-dkms/0006-set-a-mode-afresh-on-a-sink-that-comes-back-through-a-usb4-tunnel.patch";
+      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/c43e20d049889de9fbd0b720bf60e7b6bfdf98f5/pkgbuilds/nvidia-open-dkms/0006-set-a-mode-afresh-on-a-sink-that-comes-back-through-a-usb4-tunnel.patch";
       hash = "sha256-cRrcfdOiCUe9TW/G2iXLsCkXzNa4+DzVDci6ygR+MXE=";
     };
     patch0007 = fetchurl {
-      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/77b9d8d9b68d54df4bab7aa18435a809e104c5b8/pkgbuilds/nvidia-open-dkms/0007-train-a-tunnelled-link-again-when-the-sink-cannot-decode-it.patch";
+      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/c43e20d049889de9fbd0b720bf60e7b6bfdf98f5/pkgbuilds/nvidia-open-dkms/0007-train-a-tunnelled-link-again-when-the-sink-cannot-decode-it.patch";
       hash = "sha256-rlcwzPSVhUutfz90Wb4et722s4t0/LsTNFHPFR+6wUs=";
     };
-    patch0008 = fetchurl {
-      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/77b9d8d9b68d54df4bab7aa18435a809e104c5b8/pkgbuilds/nvidia-open-dkms/0008-free-the-semaphore-surface-callback-when-the-waiter-is-already-signalled.patch";
-      hash = "sha256-VMaUYCHz5Jyk3JdEiYtvdpGrcZFZL3bkq+FMsaTAwD4=";
-    };
     patch0009 = fetchurl {
-      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/77b9d8d9b68d54df4bab7aa18435a809e104c5b8/pkgbuilds/nvidia-open-dkms/0009-report-usb-c-connectors-as-displayport.patch";
+      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/c43e20d049889de9fbd0b720bf60e7b6bfdf98f5/pkgbuilds/nvidia-open-dkms/0009-report-usb-c-connectors-as-displayport.patch";
       hash = "sha256-2JvxB7FTvo4MQnqul8AJW/maWuigxnVl5PPKtKFaPqY=";
     };
     patch0010 = fetchurl {
-      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/77b9d8d9b68d54df4bab7aa18435a809e104c5b8/pkgbuilds/nvidia-open-dkms/0010-allow-suspend-on-gb20b.patch";
+      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/c43e20d049889de9fbd0b720bf60e7b6bfdf98f5/pkgbuilds/nvidia-open-dkms/0010-allow-suspend-on-gb20b.patch";
       hash = "sha256-87LfsLxShWJgclWfaix5psZYoUOtIAwXrVnpXCuBGg8=";
+    };
+    patch0011 = fetchurl {
+      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/c43e20d049889de9fbd0b720bf60e7b6bfdf98f5/pkgbuilds/nvidia-open-dkms/0011-publish-display-events-without-waiting-for-drm-locks.patch";
+      hash = "sha256-TohH2bzZP0P/q75xblJEmF78IvnUiVeFs1ldAAeEGXA=";
     };
 
     patchesArm = [
@@ -133,9 +113,9 @@ in
       "patch0005"
       "patch0006"
       "patch0007"
-      "patch0008"
       "patch0009"
       "patch0010"
+      "patch0011"
     ];
   };
 
@@ -143,14 +123,14 @@ in
   surface-ultra-camera = fetchFromGitHub {
     owner = "ikegam";
     repo = "surface-ultra-camera";
-    rev = "e95a23202f3a1c260f4e61476d0b0d464ebfba56";
-    hash = "sha256-snGWMUS/CE9nMc0deFFIyl7akQzD9qUxFYapDIyT3SA=";
+    rev = "ab9c7511f759e23de4c2107ea39c92f60251d85e";
+    hash = "sha256-dbwTsiYhjVOZGxkta+FwO7P69JgkSoQBuRT6hLlfjQs=";
   };
 
   surface-ultra-misc = fetchFromGitHub {
     owner = "ikegam";
     repo = "surface-ultra-misc";
-    rev = "4d00dbc292672de95de715e5e810c9860433d1a3";
-    hash = "sha256-+p0vlQlfJaIJR5iA8R5EMF1DnlR90AikWG+Rb5aq/6Q=";
+    rev = "8941bf68365168104fe057d37e8c905e047d629f";
+    hash = "sha256-O8xlCUJi/aBqONFsJ27Q67kLviFjWym/qK13l/rixrk=";
   };
 }

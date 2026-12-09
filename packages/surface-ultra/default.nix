@@ -42,7 +42,12 @@ let
   };
 
   surface-ultra-camera = callPackage ./surface-ultra-camera {
-    inherit sources kernel kernelModuleMakeFlags cameraFirmware;
+    inherit
+      sources
+      kernel
+      kernelModuleMakeFlags
+      cameraFirmware
+      ;
   };
 
   surface-ultra-ssam-helper = callPackage ./surface-ultra-ssam-helper {
@@ -53,8 +58,8 @@ let
 
   surface-ultra-tools = callPackage ./surface-ultra-tools { inherit sources; };
 
-  # --- new (2026-12 batch): power button, ALS sensor hub, jack codec, SAPD
-  # LPS0, thermal SSDT, auto backlight, NVIDIA 620.73.04 N1X driver set ---
+  # --- Surface Laptop Ultra: power/ALS/audio drivers, timer wake, thermal
+  # SSDT, auto backlight, NVIDIA 620.85.02 N1X driver set ---
   n1x-power-button = callPackage ./n1x-power-button {
     inherit sources kernel kernelModuleMakeFlags;
   };
@@ -68,6 +73,10 @@ let
   };
 
   n1x-sapd-lps0 = callPackage ./n1x-sapd-lps0 {
+    inherit sources kernel kernelModuleMakeFlags;
+  };
+
+  n1x-wake-timer = callPackage ./n1x-wake-timer {
     inherit sources kernel kernelModuleMakeFlags;
   };
 
@@ -96,6 +105,7 @@ in
     n1x-spi-hid
     surface-ultra-audio-jack
     n1x-sapd-lps0
+    n1x-wake-timer
     n1x-thermal-ssdt
     surface-ultra-backlight
     nvidia-n1x
@@ -116,6 +126,7 @@ in
       n1x-spi-hid
       surface-ultra-audio-jack
       n1x-sapd-lps0
+      n1x-wake-timer
       n1x-thermal-ssdt
       surface-ultra-backlight
     ];

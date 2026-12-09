@@ -1,6 +1,6 @@
 # n1x-thermal-ssdt — \_TZ.NXTJ SoC Tj safety-net ACPI thermal zone
 #
-# From ikegam/surface-ultra-misc (thermal/), commit-pinned 2026-11-12.
+# From ikegam/surface-ultra-misc (thermal/), commit-pinned 2026-12-04.
 #
 # Packages the precompiled n1x-thermal.aml + a systemd unit that loads it via
 # acpi_configfs at sysinit (Before=n1x-thermald.service). The AML defines
@@ -18,7 +18,7 @@
 
 stdenvNoCC.mkDerivation {
   pname = "n1x-thermal-ssdt";
-  version = "unstable-2026-11-12";
+  version = "unstable-2026-12-04";
 
   src = sources.surface-ultra-misc + "/thermal";
 

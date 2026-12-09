@@ -66,26 +66,25 @@ in
       # packages set via linuxPackagesFor below.
       default = pkgs.linux_7_3.override {
         argsOverride = {
-          # Patched vanilla kernel: bump 7.3.1 (nixpkgs) → 7.3.7 (kernel.org,
-          # current 7.3 LTS-line point release; ≥ 7.3.6 per the N1X port
-          # requirement). Do NOT jump to 7.4 — procfs/dma_fence_init
-          # breakage in nvidia-open.
-          version = "7.3.7";
-          # mainline.nix computes modDirVersion from the kernels-org.json
-          # version BEFORE merging argsOverride — must override it explicitly
-          # (and match the kernel Makefile: 7.3.7, NOT the padded 7.3.700).
-          modDirVersion = "7.3.7";
+          # Patched vanilla kernel: bump 7.3.1 (nixpkgs) → current stable
+          # 7.3.8 (kernel.org, 2026-12-06); ≥ 7.3.6 is required by the N1X
+          # port. Do NOT jump to 7.4 — procfs/dma_fence_init breakage in
+          # nvidia-open.
+          version = "7.3.8";
+          # mainline.nix computes modDirVersion from kernels-org.json before
+          # argsOverride; keep it aligned with the kernel Makefile.
+          modDirVersion = "7.3.8";
           src = pkgs.fetchurl {
-            url = "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.7.tar.xz";
-            hash = "sha256-xMu5DBL5DVnkkyC5qwtee33gwV3Vbt5bwMgboWsw5Z0=";
+            url = "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.8.tar.xz";
+            hash = "sha256-kuEY837JlxuyD5EUTMWQf6xK94mfYBCWgc4kYuDiLuw=";
           };
         };
       };
       description = ''
         Kernel DERIVATION to build the SLU package set against and boot.
-        Default: linux_7_3 version-bumped to 7.3.7 via argsOverride (the SLU
-        patchset and nvidia-open 620.73.04 target 7.3.6+; do NOT jump to
-        7.4 — procfs/dma_fence_init breakage in nvidia-open).
+        Default: linux_7_3 version-bumped to 7.3.8 via argsOverride (the SLU
+        patchset and NVIDIA 620.85.02 target 7.3.6+; do NOT jump to 7.4 —
+        procfs/dma_fence_init breakage in nvidia-open).
       '';
     };
 
@@ -181,11 +180,30 @@ in
 
     enableSapdLps0 = mkOption {
       type = types.bool;
+      default = false;
+      description = ''
+        Experimental n1x_sapd_lps0: replays the Windows Modern Standby
+        _SB.SAPD _DSM sequence in suspend noirq phases. Upstream reports it
+        did not prevent long-sleep resets; battery lid-close wake failures
+        also occurred with it disabled, so causality is unknown. Leave off
+        unless explicitly testing it.
+      '';
+    };
+
+    enableWakeTimer = mkOption {
+      type = types.bool;
       default = true;
       description = ''
-        n1x_sapd_lps0: replays the Windows Modern Standby _SB.SAPD _DSM
-        sequence in the suspend noirq phases (GIO0 pin 136 parity).
+        Arm the N1X spare always-on GTDT timer on suspend and re-suspend after
+        its periodic wake. This mitigates the documented SoC reset after long
+        s2idle sleeps; it is not an RTC alarm or a fix for the underlying bug.
       '';
+    };
+
+    wakeTimerPeriod = mkOption {
+      type = types.ints.positive;
+      default = 7200;
+      description = "Seconds between timer wakes (default: two hours).";
     };
 
     enableThermalSsdt = mkOption {
@@ -213,9 +231,10 @@ in
       type = types.bool;
       default = true;
       description = ''
-        Wire hardware.nvidia to the packaged NVIDIA 620.73.04 N1X driver set
+        Wire hardware.nvidia to the packaged NVIDIA 620.85.02 N1X driver set
         (aarch64 userspace + open kernel modules with omarchy patches
-        0003-0010, incl. the GB20B s2idle suspend fix). Sets
+        0003-0007 and 0009-0011, including GB20B suspend and display-event
+        fixes). Sets
         nixpkgs.config.nvidia.acceptLicense.
       '';
     };
@@ -298,7 +317,8 @@ in
         ++ optional cfg.enablePowerButton slu.n1x-power-button
         ++ optional cfg.enableSpiHidAls slu.n1x-spi-hid
         ++ optional cfg.enableAudioJack slu.surface-ultra-audio-jack
-        ++ optional cfg.enableSapdLps0 slu.n1x-sapd-lps0;
+        ++ optional cfg.enableSapdLps0 slu.n1x-sapd-lps0
+        ++ optional cfg.enableWakeTimer slu.n1x-wake-timer;
 
       # GRUB, NOT Limine: Limine 12.9.3 resets the Project Mu firmware before
       # drawing anything (likely init_memmap() + ConnectController(recursive);
@@ -355,6 +375,7 @@ in
         softdep nvidia pre: n1x_carveout_memmap
         softdep soundwire_mtk pre: sdw_pad_drive
         softdep surface_aggregator pre: n1x_ssam_uartclk
+        ${optionalString cfg.enableWakeTimer "options n1x_wake_timer period=${toString cfg.wakeTimerPeriod}"}
       '';
 
       kernelModules = [
@@ -367,6 +388,7 @@ in
       ++ optionals cfg.enablePowerButton [ "n1x_power_button" ]
       ++ optionals cfg.enableSpiHidAls [ "n1x_spi_hid" ]
       ++ optionals cfg.enableSapdLps0 [ "n1x_sapd_lps0" ]
+      ++ optionals cfg.enableWakeTimer [ "n1x_wake_timer" ]
       # acpi_configfs must be loaded before the thermal-SSDT unit runs.
       ++ optionals cfg.enableThermalSsdt [ "acpi_configfs" ];
     };
@@ -376,9 +398,9 @@ in
     # ------------------------------------------------------------------
     services.xserver.videoDrivers = mkDefault [ "nvidia" ];
 
-    # NVIDIA 620.73.04 N1X driver set (aarch64 userspace + open kernel modules
-    # with omarchy patches 0003-0010, built against this module's patched
-    # kernel). The unfree aarch64 .run userspace needs license acceptance.
+    # NVIDIA 620.85.02 N1X driver set (aarch64 userspace + open kernel modules
+    # with omarchy patches 0003-0007, 0009-0011, built against this module's
+    # patched kernel). The unfree aarch64 .run userspace needs license acceptance.
     nixpkgs.config.nvidia.acceptLicense = mkIf cfg.enableNvidiaN1x true;
     hardware.nvidia = mkIf (config.hardware.nvidia ? open) (
       {
@@ -455,6 +477,10 @@ in
         "${slu.sources.gist.ucmCardConf}";
       "alsa/ucm2/conf.d/mt8901-soundwir/HiFi-surface-laptop-ultra.conf".source =
         "${slu.sources.gist.ucmHiFiConf}";
+      "systemd/system-sleep/n1x-wake-timer" = mkIf cfg.enableWakeTimer {
+        source = "${slu.n1x-wake-timer}/lib/systemd/system-sleep/n1x-wake-timer";
+        mode = "0755";
+      };
     };
 
     # eDP backlight — auto variant (lux->nits via the TCS3430 als sensor,

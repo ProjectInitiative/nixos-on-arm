@@ -1,6 +1,6 @@
 # n1x-sapd-lps0 — Modern Standby notifications for \_SB.SAPD (out-of-tree)
 #
-# From ikegam/surface-ultra-misc (sapd-lps0/), commit-pinned 2026-11-12.
+# From ikegam/surface-ultra-misc (sapd-lps0/), commit-pinned 2026-12-04.
 #
 # The firmware has two LPS0 devices (_CID PNP0D80) with the Microsoft
 # _DSM 11e00d56-...: \_SB.PEPD (NVDA6210, NVIDIA's — the kernel's power_wrap
@@ -20,7 +20,7 @@
 
 stdenv.mkDerivation {
   pname = "n1x-sapd-lps0";
-  version = "unstable-2026-11-12";
+  version = "unstable-2026-12-04";
 
   src = sources.surface-ultra-misc + "/sapd-lps0";
 
