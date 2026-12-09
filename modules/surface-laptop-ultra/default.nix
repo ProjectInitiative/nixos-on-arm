@@ -465,6 +465,16 @@ in
       # [key-repeat] keyboard key-release reports arrive 20-145 ms late (I2C
       # stall); raise the kernel TTY autorepeat delay to 500 ms for this device.
       ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_KEYBOARD}=="1", ATTRS{name}=="MSHW0794:00 045E:0CC7 Keyboard", RUN+="${slu.surface-ultra-tools}/bin/kbd-repeat-delay $devnode 500"
+
+      # [s2idle-wake] the MT8901 EINT lines of the internal I2C HID devices
+      # fire spuriously in s2idle and wake the SoC ~1 s after freeze
+      # ("PM: Triggering wakeup from IRQ 78"/181 = MSHW0734 touchpad /
+      # MSHW0794 keyboard), looping the machine into wake->resuspend cycles.
+      # Disable their ACPI wakeup; the power button (n1x-power-button,
+      # mt-eint 46) and lid remain wake sources. Verified live: 179 s asleep,
+      # zero spurious wakes, button wake (IRQ 93) works.
+      ACTION=="add", SUBSYSTEM=="i2c", ATTR{name}=="MSHW0734:00", TEST=="power/wakeup", ATTR{power/wakeup}="disabled"
+      ACTION=="add", SUBSYSTEM=="i2c", ATTR{name}=="MSHW0794:00", TEST=="power/wakeup", ATTR{power/wakeup}="disabled"
     '';
 
     services.udev.extraHwdb = ''
