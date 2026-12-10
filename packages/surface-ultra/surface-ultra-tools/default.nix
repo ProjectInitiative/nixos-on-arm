@@ -80,19 +80,26 @@ stdenvNoCC.mkDerivation {
       install -Dm644 $svc.service $out/lib/systemd/system/$svc.service
       substituteInPlace $out/lib/systemd/system/$svc.service \
         --replace-fail "/usr/local/sbin/$svc" "$out/bin/$svc" \
-        --replace-warn "/usr/local/bin/$svc" "$out/bin/$svc"
+        --replace-warn "/usr/local/bin/$svc" "$out/bin/$svc" \
+        --replace-warn "/usr/bin/modprobe" "${kmod}/bin/modprobe"
     done
     runHook postInstall
   '';
 
   postFixup = ''
-    # python3 shebang script (uses only the stdlib)
-    wrapProgram $out/bin/kbd-repeat-delay \
-      --prefix PATH : ${lib.makeBinPath [ python3 coreutils ]}
     # bash scripts need standard tools
-    for s in n1x-touchpad-ptp n1x-edp-backlight surface-kbd-backlight n1x-sdw-settle; do
+    for s in n1x-touchpad-ptp n1x-sdw-settle; do
       wrapProgram $out/bin/$s \
         --prefix PATH : ${lib.makeBinPath [ bash gawk gnugrep coreutils kmod ]}
+    done
+    # python3 tools: do NOT wrapProgram — makeWrapper moves the script to
+    # .<f>-wrapped and the kernel would still exec its /usr/bin/python3
+    # shebang (absent on NixOS; n1x-edp-backlight/surface-kbd-backlight/
+    # kbd-repeat-delay all failed with 203/ENOENT). Rewrite the shebang
+    # in place instead. They use only the stdlib.
+    for f in kbd-repeat-delay n1x-edp-backlight surface-kbd-backlight; do
+      substituteInPlace $out/bin/$f \
+        --replace-fail "#!/usr/bin/python3" "#!${python3}/bin/python3"
     done
   '';
 
