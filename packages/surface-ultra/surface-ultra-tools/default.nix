@@ -78,7 +78,11 @@ stdenvNoCC.mkDerivation {
     # n1x-touchpad-ptp has no upstream .service (it is driven by the udev rule
     # + a oneshot unit defined in the NixOS module) — only install units that
     # exist in the pinned gist set.
-    for svc in n1x-edp-backlight n1x-sdw-settle surface-kbd-backlight; do
+    # NOTE: n1x-edp-backlight.service is NOT installed here — the NixOS
+    # module defines that unit authoritatively (auto vs plain variant), and
+    # installing the gist service file too produced a merged unit with two
+    # ExecStart lines ("more than one ExecStart", service refused to start).
+    for svc in n1x-sdw-settle surface-kbd-backlight; do
       install -Dm644 $svc.service $out/lib/systemd/system/$svc.service
       substituteInPlace $out/lib/systemd/system/$svc.service \
         --replace-fail "/usr/local/sbin/$svc" "$out/bin/$svc" \

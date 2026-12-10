@@ -596,11 +596,24 @@ in
         done
       }
     '';
+    # Only re-enable on lid-OPEN resume: the wake-timer hook re-suspends
+    # while the lid is still closed, and with wakeup re-enabled the power
+    # button EINT (IRQ 93) noise flapped the machine wake->sleep until hard
+    # reset (observed 2026-12-09 22:00-22:01).
     powerManagement.resumeCommands = ''
-      for d in /sys/bus/i2c/devices/i2c-MSHW0794:00 /sys/bus/i2c/devices/i2c-MSHW0734:00 /sys/bus/platform/devices/MSHW0040:00; do
-        [ -w "$d/power/wakeup" ] && echo enabled > "$d/power/wakeup"
-      done
+      if ! grep -qs closed /proc/acpi/button/lid/*/state; then
+        for d in /sys/bus/i2c/devices/i2c-MSHW0794:00 /sys/bus/i2c/devices/i2c-MSHW0734:00 /sys/bus/platform/devices/MSHW0040:00; do
+          [ -w "$d/power/wakeup" ] && echo enabled > "$d/power/wakeup"
+        done
+      fi
     '';
+
+    # Keyboard backlight LED (uleds -> hidraw; F5 keys via gsd once the
+    # LED exists). The packaged unit is linked but preset-ignored, so it
+    # must be enabled explicitly.
+    systemd.services."surface-kbd-backlight" = mkIf cfg.enableTools {
+      wantedBy = [ "multi-user.target" ];
+    };
 
     # ------------------------------------------------------------------
     # Tools, services & userspace
