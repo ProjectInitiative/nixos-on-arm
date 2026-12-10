@@ -611,6 +611,14 @@ in
     # Keyboard backlight LED (uleds -> hidraw; F5 keys via gsd once the
     # LED exists). The packaged unit is linked but preset-ignored, so it
     # must be enabled explicitly.
+    # bolt (Thunderbolt/USB4 DPM): the packaged unit is linked but
+    # preset-ignored, so it never started; USB4 hotplug was dead (owner:
+    # NVMe enclosure invisible). DPM mode: no device approval needed.
+    systemd.services.bolt = {
+      enable = true;
+      wantedBy = [ "multi-user.target" ];
+    };
+
     systemd.services."surface-kbd-backlight" = mkIf cfg.enableTools {
       wantedBy = [ "multi-user.target" ];
     };
