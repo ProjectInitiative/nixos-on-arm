@@ -287,7 +287,7 @@ in
       kernelPackages = mkDefault (
         (pkgs.linuxPackagesFor cfg.kernelPackages).extend (
           final: prev: {
-            kernel = prev.kernel.override {
+            kernel = (prev.kernel.override {
               # The vanilla 7.3.x target lacks the N1X 8250_mtk UART driver,
               # so UART patches are not applicable. 0003 is skipped when
               # ssam-helper modules replace in-tree SSAM clients.
@@ -333,7 +333,8 @@ in
                 PINCTRL_MT8901 = yes;   # GPIO/EINT controller (NVDA9221)
                 MTK_SSPM_CI = yes;      # SSPM mailbox (firmware comms)
               });
-            } // optionalAttrs cfg.enableSccache {
+            }).overrideAttrs
+              (old: optionalAttrs cfg.enableSccache {
               # Route the kernel's CC through sccache with a shared,
               # sandbox-visible cache so patch-iteration rebuilds only
               # recompile the touched translation units (a full aarch64
@@ -341,7 +342,7 @@ in
               # /var/cache/sccache is added to the sandbox below and created
               # by tmpfiles.
               nativeBuildInputs =
-                (prev.kernel.nativeBuildInputs or [ ]) ++ [ pkgs.sccache ];
+                (old.nativeBuildInputs or [ ]) ++ [ pkgs.sccache ];
               makeFlags =
                 map
                   (f:
@@ -352,13 +353,13 @@ in
                       "CC=sccache ${lib.removePrefix "CC=" f}"
                     else
                       f)
-                  (prev.kernel.makeFlags or [ ]);
-              preBuild = (prev.kernel.preBuild or "") + ''
+                  (old.makeFlags or [ ]);
+              preBuild = (old.preBuild or "") + ''
                 export SCCACHE_DIR=/var/cache/sccache
                 export SCCACHE_IDLE_TIMEOUT=0
                 mkdir -p "$SCCACHE_DIR"
               '';
-            };
+            });
           }
         )
       );
