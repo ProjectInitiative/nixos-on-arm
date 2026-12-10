@@ -334,7 +334,26 @@ in
                 MTK_SSPM_CI = yes;      # SSPM mailbox (firmware comms)
               });
             }).overrideAttrs
-              (old: optionalAttrs cfg.enableSccache {
+              (old: optionalAttrs cfg.enableSccache (let
+                # The real compiler the derivation pins (unwrapped gcc)
+                ccEntry = (lib.findFirst (f: lib.hasPrefix "CC=" f)
+                  "CC=${pkgs.gcc}/bin/gcc" (old.makeFlags or [ ]));
+                realCc = lib.removePrefix "CC=" ccEntry;
+                # The kconfig as-version probe runs "$(CC) -Wa,--version -c
+                # -x assembler-with-cpp" and parses "GNU assembler ..." from
+                # stdout; ccache cannot serve that invocation. Shim: pass
+                # -Wa,--version straight to the real compiler, route
+                # everything else (real compilations) through ccache.
+                ccacheCc = pkgs.writeShellScript "ccache-cc" ''
+                  for a in "$@"; do
+                    case "$a" in
+                      *-Wa,--version*) exec ${realCc} "$@" ;;
+                    esac
+                  done
+                  exec ${pkgs.ccache}/bin/ccache ${realCc} "$@"
+                '';
+              in
+              {
               # Route the kernel's CC through sccache with a shared,
               # sandbox-visible cache so patch-iteration rebuilds only
               # recompile the touched translation units (a full aarch64
@@ -342,7 +361,7 @@ in
               # /var/cache/sccache is added to the sandbox below and created
               # by tmpfiles.
               nativeBuildInputs =
-                (old.nativeBuildInputs or [ ]) ++ [ pkgs.sccache ];
+                (old.nativeBuildInputs or [ ]) ++ [ pkgs.ccache ];
               makeFlags =
                 map
                   (f:
@@ -350,16 +369,19 @@ in
                       # sccache wraps the SAME compiler the derivation already
                       # pins (the unwrapped ${pkgs.gcc}/bin/gcc), so the cache
                       # key does not shift between builds.
-                      "CC=sccache ${lib.removePrefix "CC=" f}"
+                      "CC=${ccacheCc}"
                     else
                       f)
                   (old.makeFlags or [ ]);
-              preBuild = (old.preBuild or "") + ''
-                export SCCACHE_DIR=/var/cache/sccache
-                export SCCACHE_IDLE_TIMEOUT=0
-                mkdir -p "$SCCACHE_DIR"
+              preConfigure = (old.preConfigure or "") + ''
+                  export CCACHE_DIR=/var/cache/ccache
+                  # Nix builds run in a fresh dir every time: hash on content,
+                  # not on the per-build build dir or compiler mtime.
+                  export CCACHE_NOHASHDIR=1
+                  export CCACHE_COMPILERCHECK=content
+                  mkdir -p "$CCACHE_DIR"
               '';
-            });
+              }));
           }
         )
       );
@@ -453,16 +475,18 @@ in
       ++ optionals cfg.enableThermalSsdt [ "acpi_configfs" ];
     };
 
-    # sccache for kernel iteration: the cache dir must be visible to the
+    # ccache for kernel iteration: the cache dir must be visible to the
     # build sandbox AND exist on the host before the first build. Shared
     # across rebuilds, so a one-line kernel patch change recompiles only the
-    # touched translation units (~9 min full build → ~30-60 s).
+    # touched translation units (~9 min full build → ~30-60 s). ccache, not
+    # sccache: sccache rejects the kernel's assembler-only compiler probes
+    # ("unknown assembler invoked"), ccache passes them through.
     systemd.tmpfiles.rules = mkIf cfg.enableSccache [
-      "d /var/cache/sccache 0777 root root -"
+      "d /var/cache/ccache 0777 root root -"
     ];
 
     nix.settings.extra-sandbox-paths = mkIf cfg.enableSccache [
-      "/var/cache/sccache"
+      "/var/cache/ccache"
     ];
 
     # ------------------------------------------------------------------
