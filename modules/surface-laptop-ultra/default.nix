@@ -456,7 +456,7 @@ in
     # build sandbox AND exist on the host before the first build. Shared
     # across rebuilds, so a one-line kernel patch change recompiles only the
     # touched translation units (~9 min full build → ~30-60 s).
-    boot.tmpfiles.rules = mkIf cfg.enableSccache [
+    systemd.tmpfiles.rules = mkIf cfg.enableSccache [
       "d /var/cache/sccache 0777 root root -"
     ];
 
