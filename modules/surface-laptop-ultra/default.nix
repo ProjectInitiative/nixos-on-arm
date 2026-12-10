@@ -379,7 +379,17 @@ in
                   # not on the per-build build dir or compiler mtime.
                   export CCACHE_NOHASHDIR=1
                   export CCACHE_COMPILERCHECK=content
-                  mkdir -p "$CCACHE_DIR"
+                  # The cache dir must be bind-mounted into the sandbox via
+                  # nix.settings.extra-sandbox-paths (set by this module).
+                  # If it is missing — e.g. first build on a fresh host before
+                  # the tmpfiles rule has ever run — fall back to a
+                  # build-local cache: the build still succeeds, only the
+                  # speedup is lost.
+                  if ! mkdir -p "$CCACHE_DIR" 2>/dev/null ||
+                     [ ! -w "$CCACHE_DIR" ]; then
+                    export CCACHE_DIR="$PWD/.ccache"
+                    mkdir -p "$CCACHE_DIR"
+                  fi
               '';
               }));
           }
