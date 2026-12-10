@@ -60,6 +60,10 @@ let
       enable = enableMt8901Platform;
       comment = "N1X SSPM mailbox control interface (Power Wrap excluded)";
     };
+    "0020-n1x-mt8901-eint-wake-disable.patch" = {
+      enable = enableMt8901Platform;
+      comment = "MT8901: disarm EINT wake_mask for touchpad/keyboard/power-button lines (s2idle flap fix)";
+    };
     "0003-surface_aggregator_registry-MSHW0733.patch" = {
       enable = !enableMt8901Platform;
       comment = "SSAM platform hub entry for Surface Laptop Ultra (battery + AC); disabled until the NVDA0240 transport is integrated";
