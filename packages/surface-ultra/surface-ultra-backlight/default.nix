@@ -64,6 +64,14 @@ stdenvNoCC.mkDerivation {
   '';
 
   postFixup = ''
+    # The gist file is a python3 script; wrapProgram wraps the outer shim but
+    # the kernel execs the inner shebang, which is /usr/bin/python3 (absent on
+    # NixOS — same 203/ENOENT class as thermald). Point the shebang at the
+    # store python3 and give the script the tools it needs via PATH.
+    for f in $out/bin/n1x-edp-backlight $out/bin/.*-wrapped; do
+      [ -f "$f" ] && substituteInPlace "$f" \
+        --replace-fail "#!/usr/bin/python3" "#!${python3}/bin/python3"
+    done
     wrapProgram $out/bin/n1x-edp-backlight \
       --prefix PATH : ${lib.makeBinPath [ python3 bash coreutils gnugrep gnused gawk ]}
   '';
