@@ -450,6 +450,12 @@ in
       kernelParams =
         [
           "acpi_osi=!"
+          # Re-report lid state on every resume: the lid-open input event is
+          # lost while userspace is frozen in s2idle, so gsd-power's cached
+          # lid state stays "closed" and it re-requests suspend ~1 min after
+          # every lid-open wake (observed 2026-12-10: logind "The system
+          # will suspend now!" with no Lid closed event in between).
+          "button.lid_init_state=open"
           "modprobe.blacklist=gpio_keys"
           "module_blacklist=nouveau"
           "pci=hpbussize=0x20"
