@@ -735,7 +735,7 @@ in
     systemd.services.slu-flap-watch = mkIf cfg.enableFlapDebug {
       description = "SLU suspend-flap evidence capture (temporary)";
       wantedBy = [ "multi-user.target" ];
-      path = with pkgs; [ coreutils gawk util-linux procps ];
+      path = with pkgs; [ coreutils gawk util-linux procps dbus dbus-broker ];
       serviceConfig = {
         Type = "simple";
         Restart = "always";
@@ -756,7 +756,20 @@ in
           dmesg -w --ctime | while IFS= read -r l; do
             echo "KERN $l" >> "$LOG"
             sync
-          done
+          done &
+          # Catch the suspend request red-handed: log every call into
+          # org.freedesktop.login1 with the sender's PID/process resolved.
+          dbus-monitor --system "type='method_call',destination='org.freedesktop.login1'" 2>/dev/null \
+            | while IFS= read -r l; do
+                case "$l" in
+                  *member=Suspend*|*member=DoSuspend*|*member=SuspendWith*|*member=Sleep*)
+                    sender=$(printf '%s' "$l" | sed -n 's/.*sender=\([^ ]*\).*/\1/p')
+                    info=$(busctl status "$sender" 2>/dev/null | grep -E "^(PID|Name|Unit|PIDs)=" | tr '\n' ' ')
+                    echo "DBUS-SUSPEND-CALLER $(date +%H:%M:%S) $info || $l" >> "$LOG"
+                    ;;
+                esac
+                sync
+              done
         '';
       };
     };
