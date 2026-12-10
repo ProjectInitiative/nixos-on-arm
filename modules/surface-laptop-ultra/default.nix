@@ -534,6 +534,22 @@ in
         };
       };
 
+    # GNOME/PPD power profile -> CPPC EPP bridge: ppd cannot drive the raw
+    # `energy_performance_preference_val` register this SoC exposes, so
+    # "Power Saver" was a CPU no-op. Maps power-saver 255 / balanced 127 /
+    # performance 0 (ACPI CPPC EPP semantics).
+    systemd.services.n1x-epp-profile = mkIf cfg.enableTools {
+      description = "Surface Laptop Ultra: PPD power profile -> CPPC EPP bridge";
+      after = [ "multi-user.target" "power-profiles-daemon.service" ];
+      wants = [ "power-profiles-daemon.service" ];
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        ExecStart = "${slu.surface-ultra-tools}/bin/n1x-epp-profile";
+        Restart = "on-failure";
+        RestartSec = 5;
+      };
+    };
+
     systemd.services.n1x-sdw-settle = mkIf cfg.enableTools {
       description = "One soft SoundWire link reset after the card appears";
       after = [ "sound.target" ];

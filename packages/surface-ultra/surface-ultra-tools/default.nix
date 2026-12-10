@@ -55,6 +55,7 @@ stdenvNoCC.mkDerivation {
     ln -s ${sources.gist.surfaceKbdBacklightService} source/surface-kbd-backlight.service
     ln -s ${sources.gist.n1xSdwSettle} source/n1x-sdw-settle
     ln -s ${sources.gist.n1xSdwSettleService} source/n1x-sdw-settle.service
+    install -Dm755 ${./n1x-epp-profile} source/n1x-epp-profile
     cd source
     runHook postUnpack
   '';
@@ -68,6 +69,7 @@ stdenvNoCC.mkDerivation {
     install -Dm755 n1x-edp-backlight $out/bin/n1x-edp-backlight
     install -Dm755 surface-kbd-backlight $out/bin/surface-kbd-backlight
     install -Dm755 n1x-sdw-settle $out/bin/n1x-sdw-settle
+    install -Dm755 n1x-epp-profile $out/bin/n1x-epp-profile
 
     # NOTE: n1x-edp-backlight/surface-kbd-backlight services reference
     # /usr/local/sbin/<svc>; the /usr/local/bin/<svc> pattern does not exist

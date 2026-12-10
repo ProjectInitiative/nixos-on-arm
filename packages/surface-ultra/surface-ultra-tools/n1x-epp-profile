@@ -1,0 +1,64 @@
+#!/bin/sh
+# n1x-epp-profile — map the GNOME/PPD power profile to the N1X CPPC EPP register.
+#
+# power-profiles-daemon cannot drive this SoC's CPU EPP: cppc_cpufreq here exposes
+# only the raw `energy_performance_preference_val` register (no string attribute),
+# so the desktop's "Power Saver" mode was a no-op for the CPU. This bridge polls
+# the PPD profile (readable on the system bus and in its state file) and writes:
+#   power-saver -> EPP 255 (max energy savings)
+#   balanced    -> EPP 127 (firmware default)
+#   performance -> EPP 0   (max performance)
+# per the ACPI CPPC EPP register semantics (0 = performance, 255 = savings).
+set -u
+VAL_SYS=/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference_val
+STATE=/var/lib/power-profiles-daemon/state.ini
+current=""
+profile=""
+profile_of_val() {
+  case "$1" in
+    255|254|253) echo power-saver ;;
+    0|1|2) echo performance ;;
+    *) echo balanced ;;
+  esac
+}
+# Make sure autonomous selection is off so the manual EPP register is honored.
+if [ -e /sys/devices/system/cpu/cpu0/cpufreq/auto_select ]; then
+  for f in /sys/devices/system/cpu/cpu*/cpufreq/auto_select; do
+    [ "$(cat "$f")" != 0 ] && echo 0 > "$f"
+  done
+fi
+apply() {
+  case "$1" in
+    performance)   v=0 ;;
+    power-saver)   v=255 ;;
+    *)             v=127 ;;
+  esac
+  [ "$v" = "$current" ] && return 0
+  for f in /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference_val; do
+    echo "$v" > "$f" 2>/dev/null
+  done
+  current="$v"
+  echo "$(date -Is) profile=$1 -> EPP $v"
+}
+read_profile() {
+  # Prefer the D-Bus value when gdbus is available; fall back to the state file.
+  if command -v gdbus >/dev/null 2>&1; then
+    p=$(gdbus call --system --dest net.hadess.PowerProfiles \
+        --object-path /net/hadess/PowerProfiles \
+        --method org.freedesktop.DBus.Properties.Get \
+        net.hadess.PowerProfiles ActiveProfile 2>/dev/null | tr -d "<>', ()")
+    case "$p" in
+      performance|balanced|power-saver) echo "$p"; return ;;
+    esac
+  fi
+  [ -r "$STATE" ] && sed -n 's/^Profile=//p' "$STATE" | head -1
+}
+last=""
+while :; do
+  p=$(read_profile)
+  if [ -n "$p" ] && [ "$p" != "$last" ]; then
+    apply "$p"
+    last="$p"
+  fi
+  sleep 2
+done

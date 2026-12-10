@@ -1,0 +1,14 @@
+[Unit]
+Description=Surface Laptop Ultra: map GNOME/PPD power profile to the CPPC EPP register
+Documentation=https://github.com/ikegam1/surface-ultra-misc
+After=multi-user.target power-profiles-daemon.service
+Wants=power-profiles-daemon.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/n1x-epp-profile
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
