@@ -689,11 +689,16 @@ in
     # for lid-closed suspends (bag wakeups), restore on resume. From
     # surface-ultra-misc/suspend/surface-ultra-lid-wakeup.
     powerManagement.powerDownCommands = ''
+      # NOTE: these hooks run under `set -e`; a failing last command fails
+      # the unit. The grep && compound below exits 1 whenever the lid is
+      # OPEN at suspend (grep finds no "closed") - which is the normal
+      # case - so the unit reported failure on every non-lid suspend.
+      # Guarded with || true.
       grep -qs closed /proc/acpi/button/lid/*/state && {
         for d in /sys/bus/i2c/devices/i2c-MSHW0794:00 /sys/bus/i2c/devices/i2c-MSHW0734:00 /sys/bus/platform/devices/MSHW0040:00; do
           [ -w "$d/power/wakeup" ] && echo disabled > "$d/power/wakeup"
         done
-      }
+      } || true
     '';
     # Only re-enable on lid-OPEN resume: the wake-timer hook re-suspends
     # while the lid is still closed, and with wakeup re-enabled the power
