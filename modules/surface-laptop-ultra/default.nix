@@ -216,6 +216,16 @@ in
       description = "Seconds between timer wakes (default: two hours).";
     };
 
+    enableFlapDebug = mkOption {
+      type = types.bool;
+      default = false;
+      description = ''
+        Temporary debugging aid: capture suspend-flap evidence to
+        /var/log/slu-flap.log (2 s ticker with IRQ counters + lid state,
+        plus a dmesg -w stream, synced every line). Survives hard resets.
+      '';
+    };
+
     enableSccache = mkOption {
       type = types.bool;
       default = false;
@@ -716,6 +726,35 @@ in
 
     # n1x-touchpad-ptp rebind at boot (idempotent; skipped if kernel patch 0004
     # already bound the device as MT_CLS_WIN_8 — the script detects this).
+    systemd.services.slu-flap-watch = mkIf cfg.enableFlapDebug {
+      description = "SLU suspend-flap evidence capture (temporary)";
+      wantedBy = [ "multi-user.target" ];
+      path = with pkgs; [ coreutils gawk util-linux procps ];
+      serviceConfig = {
+        Type = "simple";
+        Restart = "always";
+        RestartSec = "2";
+        ExecStart = pkgs.writeShellScript "slu-flap-watch" ''
+          LOG=/var/log/slu-flap.log
+          if [ -f "$LOG" ] && [ "$(stat -c%s "$LOG")" -gt 50000000 ]; then
+            : > "$LOG"
+          fi
+          echo "=== watch start $(date -Is) boot=$(cut -c1-8 /proc/sys/kernel/random/boot_id) ===" >> "$LOG"
+          (
+            while true; do
+              echo "TICK $(date +%H:%M:%S) up=$(cut -d' ' -f1 /proc/uptime) lid=$(awk '{print $2}' /proc/acpi/button/lid/LID0/state 2>/dev/null)$(awk -F: '/^ *(78|93|137|181|303):/ {n=$1; gsub(/ /,"",n); c=0; for(i=2;i<=NF;i++) if($i+0>0) c+=$i; printf " %s=%s", n, c}' /proc/interrupts)" >> "$LOG"
+              sync
+              sleep 2
+            done
+          ) &
+          dmesg -w --ctime | while IFS= read -r l; do
+            echo "KERN $l" >> "$LOG"
+            sync
+          done
+        '';
+      };
+    };
+
     systemd.services.n1x-touchpad-ptp = mkIf cfg.enableTools {
       description = "Rebind ELAN 04F3:3358 touchpad as MT_CLS_WIN_8";
       after = [ "systemd-udevd.service" ];
