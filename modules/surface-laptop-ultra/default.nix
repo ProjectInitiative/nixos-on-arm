@@ -216,6 +216,17 @@ in
       description = "Seconds between timer wakes (default: two hours).";
     };
 
+    enableSccache = mkOption {
+      type = types.bool;
+      default = false;
+      description = ''
+        Build the SLU kernel through sccache with a shared cache at
+        /var/cache/sccache (added to the Nix sandbox as a writable path).
+        Kernel-patch iteration only recompiles the touched translation units
+        instead of the full ~9 min aarch64 build.
+      '';
+    };
+
     enableThermalSsdt = mkOption {
       type = types.bool;
       default = true;
@@ -322,6 +333,31 @@ in
                 PINCTRL_MT8901 = yes;   # GPIO/EINT controller (NVDA9221)
                 MTK_SSPM_CI = yes;      # SSPM mailbox (firmware comms)
               });
+            } // optionalAttrs cfg.enableSccache {
+              # Route the kernel's CC through sccache with a shared,
+              # sandbox-visible cache so patch-iteration rebuilds only
+              # recompile the touched translation units (a full aarch64
+              # kernel build is ~9 min; a pinctrl-only patch becomes <1 min).
+              # /var/cache/sccache is added to the sandbox below and created
+              # by tmpfiles.
+              nativeBuildInputs =
+                (prev.kernel.nativeBuildInputs or [ ]) ++ [ pkgs.sccache ];
+              makeFlags =
+                map
+                  (f:
+                    if lib.hasPrefix "CC=" f then
+                      # sccache wraps the SAME compiler the derivation already
+                      # pins (the unwrapped ${pkgs.gcc}/bin/gcc), so the cache
+                      # key does not shift between builds.
+                      "CC=sccache ${lib.removePrefix "CC=" f}"
+                    else
+                      f)
+                  (prev.kernel.makeFlags or [ ]);
+              preBuild = (prev.kernel.preBuild or "") + ''
+                export SCCACHE_DIR=/var/cache/sccache
+                export SCCACHE_IDLE_TIMEOUT=0
+                mkdir -p "$SCCACHE_DIR"
+              '';
             };
           }
         )
@@ -415,6 +451,18 @@ in
       # acpi_configfs must be loaded before the thermal-SSDT unit runs.
       ++ optionals cfg.enableThermalSsdt [ "acpi_configfs" ];
     };
+
+    # sccache for kernel iteration: the cache dir must be visible to the
+    # build sandbox AND exist on the host before the first build. Shared
+    # across rebuilds, so a one-line kernel patch change recompiles only the
+    # touched translation units (~9 min full build → ~30-60 s).
+    boot.tmpfiles.rules = mkIf cfg.enableSccache [
+      "d /var/cache/sccache 0777 root root -"
+    ];
+
+    nix.settings.extra-sandbox-paths = mkIf cfg.enableSccache [
+      "/var/cache/sccache"
+    ];
 
     # ------------------------------------------------------------------
     # GPU / video

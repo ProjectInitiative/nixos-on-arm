@@ -1,34 +1,10 @@
-From: Surface Laptop Ultra NixOS enablement
-Subject: [PATCH] pinctrl: mt8901: disarm EINT wake for input/button lines
-
-s2idle on the Surface Laptop Ultra flaps: suspend -> spurious wake -> the
-n1x-wake-timer hook re-suspends -> repeat until hard reset. pm_debug
-attributed the wakes to EINT 31 (touchpad, IRQ 78), EINT 139 (keyboard,
-IRQ 181) and EINT 46 (power button, IRQ 93) - lines whose ACPI/evdev
-power/wakeup flags are disabled at runtime, yet the controller still
-reported them as wake sources during suspend.
-
-Cause: mtk-eint writes its wake_mask to the EINT controller at suspend
-(mtk_eint_do_suspend), and that mask is only modified through
-irq_set_wake. Disabling the ACPI device wakeup flag never calls
-irq_set_wake, so bits armed at IRQ-request time stay set in the mask and
-every suspend re-arms those lines.
-
-Mirror the per-SoC wake-event list from the 0016 patch with a
-wake-disable list for MT8901: clear the wake_mask bits for the touchpad
-(31), keyboard (139) and power button (46) EINTs at init and on resume
-so these lines cannot wake the SoC from s2idle.
-
-Wake sources that remain: the lid ACPI event line and the GTDT
-always-on timer (n1x_wake_timer).
-
+diff --git a/drivers/pinctrl/mediatek/mtk-eint.c b/drivers/pinctrl/mediatek/mtk-eint.c
 --- slu-0020-base/drivers/pinctrl/mediatek/mtk-eint.c	2026-12-09 23:42:04.177146517 -0600
-+++ slu-0020-edit/drivers/pinctrl/mediatek/mtk-eint.c	2026-12-09 23:44:12.542748535 -0600
-@@ -209,9 +209,48 @@
++++ slu-0020-fix/drivers/pinctrl/mediatek/mtk-eint.c	2026-12-10 08:27:30.812455017 -0600
+@@ -209,6 +209,45 @@
  		mtk_eint_event_unmask_one(eint, eint->event_pins[i]);
  }
  
--static unsigned int mtk_eint_get_mask(struct mtk_eint *eint,
 +/*
 + * Clear the wake_mask bit for a pin so its line cannot wake the SoC from
 + * suspend. Device-level wakeup disabling (ACPI power/wakeup) never calls
@@ -37,10 +13,9 @@ always-on timer (n1x_wake_timer).
 + * mtk_eint_do_suspend on every suspend.
 + */
 +static void mtk_eint_wake_disable_one(struct mtk_eint *eint,
- 				      unsigned int eint_num)
- {
++				      unsigned int eint_num)
++{
 +	unsigned int idx, inst;
-+	unsigned int mask;
 +
 +	if (eint_num >= eint->hw->ap_num)
 +		return;
@@ -69,11 +44,9 @@ always-on timer (n1x_wake_timer).
 +		mtk_eint_wake_disable_one(eint, eint->wake_disable_pins[i]);
 +}
 +
-+
-+{
- 	unsigned int bit = BIT(eint->pins[eint_num].index % 32);
- 	void __iomem *reg = mtk_eint_get_offset(eint, eint_num,
- 						eint->regs->mask);
+ static unsigned int mtk_eint_get_mask(struct mtk_eint *eint,
+ 				      unsigned int eint_num)
+ {
 @@ -485,6 +524,7 @@
  {
  	mtk_eint_chip_write_mask(eint, eint->cur_mask);
@@ -84,7 +57,7 @@ always-on timer (n1x_wake_timer).
  }
 diff --git a/drivers/pinctrl/mediatek/mtk-eint.h b/drivers/pinctrl/mediatek/mtk-eint.h
 --- slu-0020-base/drivers/pinctrl/mediatek/mtk-eint.h	2026-12-09 23:42:04.177146517 -0600
-+++ slu-0020-edit/drivers/pinctrl/mediatek/mtk-eint.h	2026-12-09 23:44:12.542748535 -0600
++++ slu-0020-fix/drivers/pinctrl/mediatek/mtk-eint.h	2026-12-10 08:27:53.024449390 -0600
 @@ -93,6 +93,10 @@
  	const unsigned int *event_pins;
  	unsigned int num_event_pins;
@@ -98,7 +71,7 @@ diff --git a/drivers/pinctrl/mediatek/mtk-eint.h b/drivers/pinctrl/mediatek/mtk-
  	const struct mtk_eint_xt *gpio_xlate;
 diff --git a/drivers/pinctrl/mediatek/pinctrl-mt8901.c b/drivers/pinctrl/mediatek/pinctrl-mt8901.c
 --- slu-0020-base/drivers/pinctrl/mediatek/pinctrl-mt8901.c	2026-12-09 23:42:04.177146517 -0600
-+++ slu-0020-edit/drivers/pinctrl/mediatek/pinctrl-mt8901.c	2026-12-09 23:44:12.546748603 -0600
++++ slu-0020-fix/drivers/pinctrl/mediatek/pinctrl-mt8901.c	2026-12-10 08:27:53.028449389 -0600
 @@ -1414,12 +1414,20 @@
  
  static const unsigned int mt8901_eint_event_unmask[] = {20};
@@ -122,7 +95,7 @@ diff --git a/drivers/pinctrl/mediatek/pinctrl-mt8901.c b/drivers/pinctrl/mediate
  	.gpio_m = 0,
 diff --git a/drivers/pinctrl/mediatek/pinctrl-mtk-common-v2.c b/drivers/pinctrl/mediatek/pinctrl-mtk-common-v2.c
 --- slu-0020-base/drivers/pinctrl/mediatek/pinctrl-mtk-common-v2.c	2026-12-09 23:42:04.185146568 -0600
-+++ slu-0020-edit/drivers/pinctrl/mediatek/pinctrl-mtk-common-v2.c	2026-12-09 23:44:12.546748603 -0600
++++ slu-0020-fix/drivers/pinctrl/mediatek/pinctrl-mtk-common-v2.c	2026-12-10 08:27:53.032449388 -0600
 @@ -438,6 +438,8 @@
  	hw->eint->gpio_xlate = &mtk_eint_xt;
  	hw->eint->event_pins = hw->soc->eint_event_unmask;
@@ -134,7 +107,7 @@ diff --git a/drivers/pinctrl/mediatek/pinctrl-mtk-common-v2.c b/drivers/pinctrl/
  	if (ret)
 diff --git a/drivers/pinctrl/mediatek/pinctrl-mtk-common-v2.h b/drivers/pinctrl/mediatek/pinctrl-mtk-common-v2.h
 --- slu-0020-base/drivers/pinctrl/mediatek/pinctrl-mtk-common-v2.h	2026-12-09 23:42:04.185146568 -0600
-+++ slu-0020-edit/drivers/pinctrl/mediatek/pinctrl-mtk-common-v2.h	2026-12-09 23:44:12.546748603 -0600
++++ slu-0020-fix/drivers/pinctrl/mediatek/pinctrl-mtk-common-v2.h	2026-12-10 08:27:53.032449388 -0600
 @@ -289,6 +289,10 @@
  	/* EINTs whose event mask must be cleared so they can wake the SPM */
  	const unsigned int *eint_event_unmask;
