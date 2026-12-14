@@ -60,9 +60,33 @@ let
       enable = enableMt8901Platform;
       comment = "N1X SSPM mailbox control interface (Power Wrap excluded)";
     };
+    "0019-n1x-mediatek-power-wrap.patch" = {
+      enable = enableMt8901Platform;
+      comment = "N1X Power Wrap ACPI device-control (prerequisite for MT8901 SoundWire/AFE)";
+    };
     "0020-n1x-mt8901-eint-wake-disable.patch" = {
       enable = enableMt8901Platform;
       comment = "MT8901: disarm EINT wake_mask for touchpad/keyboard/power-button lines (s2idle flap fix)";
+    };
+    "0021-n1x-audio.patch" = {
+      enable = enableMt8901Platform;
+      comment = "N1X MT8901 SoundWire manager, AFE PCM/DAI, and legacy SoundWire machine driver";
+    };
+    "0022-n1x-audio-fixes.patch" = {
+      enable = enableMt8901Platform;
+      comment = "N1X audio fixes: HDA ACPI PM, MTK SDW quiesce IRQ gate, RT1320 regcache sync, card SSID, OmniBook X14 context";
+    };
+    "0023-soundwire-mtk-surface-ultra-mach.patch" = {
+      enable = enableMt8901Platform;
+      comment = "SoundWire MTK machine table entry for Surface Laptop Ultra (2x RT1320 + RT721 on SDW0)";
+    };
+    "0024-asoc-codecs-slu-rt1320-rt721.patch" = {
+      enable = enableMt8901Platform;
+      comment = "SLU codec fixes: RT1320 deferred capture mute, uncalibrated R0 restore, DP8-only DMIC, RT721 ADC mux cache";
+    };
+    "0025-surface-platform-profile-slu-alt-8.patch" = {
+      enable = true;
+      comment = "Surface Laptop Ultra: accept EC readback value 8 for BEST_PERFORMANCE";
     };
     "0003-surface_aggregator_registry-MSHW0733.patch" = {
       enable = !enableMt8901Platform;

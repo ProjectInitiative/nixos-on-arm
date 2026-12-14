@@ -1,0 +1,21 @@
+diff --git a/drivers/platform/surface/surface_platform_profile.c b/drivers/platform/surface/surface_platform_profile.c
+index 0e479e35e..5a45f162b 100644
+--- a/drivers/platform/surface/surface_platform_profile.c
++++ b/drivers/platform/surface/surface_platform_profile.c
+@@ -20,6 +20,8 @@ enum ssam_tmp_profile {
+ 	SSAM_TMP_PROFILE_BATTERY_SAVER      = 2,
+ 	SSAM_TMP_PROFILE_BETTER_PERFORMANCE = 3,
+ 	SSAM_TMP_PROFILE_BEST_PERFORMANCE   = 4,
++	/* Surface Laptop Ultra EC returns 8 after BEST_PERFORMANCE (4) is set. */
++	SSAM_TMP_PROFILE_BEST_PERFORMANCE_ALT = 8,
+ };
+ 
+ // Enum for the fan profile sent to the FAN module. This fan profile is
+@@ -101,6 +103,7 @@ static int convert_ssam_tmp_to_profile(struct ssam_device *sdev, enum ssam_tmp_p
+ 		return PLATFORM_PROFILE_BALANCED_PERFORMANCE;
+ 
+ 	case SSAM_TMP_PROFILE_BEST_PERFORMANCE:
++	case SSAM_TMP_PROFILE_BEST_PERFORMANCE_ALT:
+ 		return PLATFORM_PROFILE_PERFORMANCE;
+ 
+ 	default:

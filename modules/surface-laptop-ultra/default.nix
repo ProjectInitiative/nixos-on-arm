@@ -85,7 +85,7 @@ in
         Default: linux_7_3 version-bumped to 7.3.8 via argsOverride (the SLU
         patchset and NVIDIA 620.85.02 target 7.3.6+; do NOT jump to 7.4 —
         procfs/dma_fence_init breakage in nvidia-open).
-      '';
+'';
     };
 
     enableMt8901Platform = mkOption {
@@ -95,7 +95,7 @@ in
         Apply the opt-in NVIDIA/MediaTek MT8901 patch series for ACPI I2C,
         pinctrl/GPIO/EINT, xHCI and SSPM. Requires build and hardware review;
         Power Wrap and SoundWire audio are excluded.
-      '';
+'';
     };
 
     ssamUartViaAggregator = mkOption {
@@ -104,7 +104,7 @@ in
       description = ''
         Reserved for future use with a kernel that provides the NVDA0240
         8250_mtk transport. Vanilla Linux 7.3.x lacks that driver.
-      '';
+'';
     };
 
     useSsamHelperModules = mkOption {
@@ -116,7 +116,7 @@ in
         kernel-patch approach. Update-resilient: nothing in-tree is replaced.
         When true, kernel patch 0003 (platform registry) is skipped; UART
         fixes remain disabled for vanilla 7.3.x.
-      '';
+'';
     };
 
     enableCamera = mkOption {
@@ -132,7 +132,7 @@ in
         Store path to nvCCU.img (extract from the Windows partition with
         surface-ultra-camera/firmware/extract-from-windows.sh). Required for
         a working camera; the modules still build without it.
-      '';
+'';
     };
 
     enableThermald = mkOption {
@@ -155,7 +155,7 @@ in
         13 W hot-sleep drain on this machine's Micron 4600 NVMe (from the
         Windows PCI registry; WSL cannot see the device directly). null =
         don't set the quirk.
-      '';
+'';
     };
 
     enablePowerButton = mkOption {
@@ -165,7 +165,7 @@ in
         n1x_power_button (MSHW0040 GPIO pin 46 -> KEY_POWER). Requires
         modprobe.blacklist=gpio_keys (default in this module's kernelParams)
         or the floating pins 40/41 flood the input stack.
-      '';
+'';
     };
 
     enableSpiHidAls = mkOption {
@@ -175,7 +175,7 @@ in
         n1x-spi-hid: HID-over-SPI sensor hub (_SB.SENH, EINT 190) exposing
         the TCS3430 ambient light sensor as IIO "als" — required by the
         automatic backlight and any future proximity behaviour.
-      '';
+'';
     };
 
     enableAudioJack = mkOption {
@@ -185,7 +185,7 @@ in
         Out-of-tree snd-soc-rt721-sdca (v7.4-rc1 backport): on 7.3.x the
         in-tree jack codec does not bind this machine's SoundWire RT721.
         Shadows the in-tree module.
-      '';
+'';
     };
 
     enableSapdLps0 = mkOption {
@@ -197,7 +197,7 @@ in
         did not prevent long-sleep resets; battery lid-close wake failures
         also occurred with it disabled, so causality is unknown. Leave off
         unless explicitly testing it.
-      '';
+'';
     };
 
     enableWakeTimer = mkOption {
@@ -207,7 +207,7 @@ in
         Arm the N1X spare always-on GTDT timer on suspend and re-suspend after
         its periodic wake. This mitigates the documented SoC reset after long
         s2idle sleeps; it is not an RTC alarm or a fix for the underlying bug.
-      '';
+'';
     };
 
     wakeTimerPeriod = mkOption {
@@ -223,7 +223,7 @@ in
         Temporary debugging aid: capture suspend-flap evidence to
         /var/log/slu-flap.log (2 s ticker with IRQ counters + lid state,
         plus a dmesg -w stream, synced every line). Survives hard resets.
-      '';
+'';
     };
 
     enableSccache = mkOption {
@@ -234,7 +234,7 @@ in
         /var/cache/sccache (added to the Nix sandbox as a writable path).
         Kernel-patch iteration only recompiles the touched translation units
         instead of the full ~9 min aarch64 build.
-      '';
+'';
     };
 
     enableThermalSsdt = mkOption {
@@ -244,7 +244,7 @@ in
         Load the _TZ.NXTJ SoC-Tj safety-net SSDT via acpi_configfs at
         sysinit (needs CONFIG_ACPI_CONFIGFS=m, set below). Only removable
         by rebooting.
-      '';
+'';
     };
 
     useAutoBacklight = mkOption {
@@ -255,7 +255,7 @@ in
         lux->nits curve from the IIO als sensor, s2idle-resume DPCD re-apply)
         instead of the plain gist script. Needs enableSpiHidAls for a working
         sensor.
-      '';
+'';
     };
 
     enableNvidiaN1x = mkOption {
@@ -267,7 +267,7 @@ in
         0003-0007 and 0009-0011, including GB20B suspend and display-event
         fixes). Sets
         nixpkgs.config.nvidia.acceptLicense.
-      '';
+'';
     };
 
     extraKernelParams = mkOption {
@@ -326,9 +326,6 @@ in
                 I2C_HID_ACPI = module;
                 HID_MULTITOUCH = module;
                 # SoundWire audio (MT8901 AFE + RT1320/RT721).
-                # NOTE: SND_SOC_MT8901/SOUNDWIRE_MTK are Omarchy-kernel options
-                # (NVIDIA MT8901 series) — NOT in vanilla 7.3.x; kconfig errors
-                # on unknown options, so they are deliberately omitted.
                 SND_SOC_RT1320_SDW = module;
                 SND_SOC_RT721_SDCA_SDW = module;
                 # Serial: SERIAL_8250_MTK (SAM EC link UART glue) is NOT in
@@ -338,10 +335,14 @@ in
                 ZONE_DEVICE = yes;
                 DEVICE_PRIVATE = yes;
               } // optionalAttrs cfg.enableMt8901Platform {
-                # ACPI-only drivers added by the 001x MT8901 series; N1X does
-                # not set ARCH_MEDIATEK so the Kconfig defaults stay off.
+                # ACPI-only drivers added by the 001x/002x MT8901 series.
                 PINCTRL_MT8901 = yes;   # GPIO/EINT controller (NVDA9221)
                 MTK_SSPM_CI = yes;      # SSPM mailbox (firmware comms)
+                MTK_POWER_WRAP = yes;   # Power Wrap (MT8901 SoundWire/AFE prerequisite)
+                SOUNDWIRE_MTK = module;
+                SND_SOC_MTK_SDCA = module;
+                SND_SOC_MT8901 = module;
+                SND_SOC_MT8901_LEGACY_SDW_MACH = module;
               });
             }).overrideAttrs
               (old: optionalAttrs cfg.enableSccache (let
@@ -361,7 +362,7 @@ in
                     esac
                   done
                   exec ${pkgs.ccache}/bin/ccache ${realCc} "$@"
-                '';
+          '';
               in
               {
               # Route the kernel's CC through sccache with a shared,
@@ -385,6 +386,8 @@ in
                   (old.makeFlags or [ ]);
               preConfigure = (old.preConfigure or "") + ''
                   export CCACHE_DIR=/var/cache/ccache
+                  export CCACHE_TEMPDIR="$TMPDIR"
+                  export CCACHE_UMASK=000
                   # Nix builds run in a fresh dir every time: hash on content,
                   # not on the per-build build dir or compiler mtime.
                   export CCACHE_NOHASHDIR=1
@@ -400,7 +403,7 @@ in
                     export CCACHE_DIR="$PWD/.ccache"
                     mkdir -p "$CCACHE_DIR"
                   fi
-              '';
+        '';
               }));
           }
         )
@@ -483,8 +486,9 @@ in
         softdep nvidia pre: n1x_carveout_memmap
         softdep soundwire_mtk pre: sdw_pad_drive
         softdep surface_aggregator pre: n1x_ssam_uartclk
+        options n1x_ssam_clients profile=1
         ${optionalString cfg.enableWakeTimer "options n1x_wake_timer period=${toString cfg.wakeTimerPeriod}"}
-      '';
+'';
 
       kernelModules = [
         "n1x_carveout_memmap"
@@ -574,6 +578,9 @@ in
       # zero spurious wakes, button wake (IRQ 93) works.
       ACTION=="add", SUBSYSTEM=="i2c", ATTR{name}=="MSHW0734:00", TEST=="power/wakeup", ATTR{power/wakeup}="disabled"
       ACTION=="add", SUBSYSTEM=="i2c", ATTR{name}=="MSHW0794:00", TEST=="power/wakeup", ATTR{power/wakeup}="disabled"
+      # Restart power-profiles-daemon once SSAM registers /sys/class/platform-profile
+      # (PPD only probes platform-profile at startup, before SSAM loads).
+      ACTION=="add", SUBSYSTEM=="platform-profile", RUN+="${pkgs.systemd}/bin/systemctl --no-block try-restart power-profiles-daemon.service"
     '';
 
     services.udev.extraHwdb = ''
@@ -699,6 +706,9 @@ in
           [ -w "$d/power/wakeup" ] && echo disabled > "$d/power/wakeup"
         done
       } || true
+      # Restart power-profiles-daemon once SSAM registers /sys/class/platform-profile
+      # (PPD only probes platform-profile at startup, before SSAM loads).
+      ACTION=="add", SUBSYSTEM=="platform-profile", RUN+="${pkgs.systemd}/bin/systemctl --no-block try-restart power-profiles-daemon.service"
     '';
     # Only re-enable on lid-OPEN resume: the wake-timer hook re-suspends
     # while the lid is still closed, and with wakeup re-enabled the power
@@ -710,6 +720,9 @@ in
           [ -w "$d/power/wakeup" ] && echo enabled > "$d/power/wakeup"
         done
       fi
+      # Restart power-profiles-daemon once SSAM registers /sys/class/platform-profile
+      # (PPD only probes platform-profile at startup, before SSAM loads).
+      ACTION=="add", SUBSYSTEM=="platform-profile", RUN+="${pkgs.systemd}/bin/systemctl --no-block try-restart power-profiles-daemon.service"
     '';
 
     # Keyboard backlight LED (uleds -> hidraw; F5 keys via gsd once the
@@ -775,7 +788,7 @@ in
                 esac
                 sync
               done
-        '';
+  '';
       };
     };
 
