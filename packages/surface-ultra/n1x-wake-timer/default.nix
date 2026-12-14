@@ -15,7 +15,7 @@
 
 stdenv.mkDerivation {
   pname = "n1x-wake-timer";
-  version = "unstable-2026-12-04";
+  version = "unstable-2026-12-13";
 
   src = sources.surface-ultra-misc + "/wake-timer";
 
@@ -42,8 +42,11 @@ stdenv.mkDerivation {
       --replace-fail '#!/bin/bash' '#!${pkgs.bash}/bin/bash' \
       --replace-fail 'awk ' '${pkgs.gawk}/bin/awk ' \
       --replace-fail 'cat $P/fires' '${pkgs.coreutils}/bin/cat $P/fires' \
+      --replace-fail 'cat $S' '${pkgs.coreutils}/bin/cat $S' \
       --replace-fail 'date ' '${pkgs.coreutils}/bin/date ' \
+      --replace-fail 'sleep ' '${pkgs.coreutils}/bin/sleep ' \
       --replace-fail 'systemd-run ' '${pkgs.systemd}/bin/systemd-run ' \
+      --replace-fail 'journalctl ' '${pkgs.systemd}/bin/journalctl ' \
       --replace-fail '/usr/bin/systemctl' '${pkgs.systemd}/bin/systemctl'
     runHook postInstall
   '';

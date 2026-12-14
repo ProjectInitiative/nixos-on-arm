@@ -740,7 +740,7 @@ in
     systemd.services.slu-flap-watch = mkIf cfg.enableFlapDebug {
       description = "SLU suspend-flap evidence capture (temporary)";
       wantedBy = [ "multi-user.target" ];
-      path = with pkgs; [ coreutils gawk util-linux procps dbus dbus-broker ];
+      path = with pkgs; [ coreutils gawk util-linux procps dbus dbus-broker systemd gnused gnugrep ];
       serviceConfig = {
         Type = "simple";
         Restart = "always";
@@ -769,7 +769,7 @@ in
                 case "$l" in
                   *member=Suspend*|*member=DoSuspend*|*member=SuspendWith*|*member=Sleep*)
                     sender=$(printf '%s' "$l" | sed -n 's/.*sender=\([^ ]*\).*/\1/p')
-                    info=$(busctl status "$sender" 2>/dev/null | grep -E "^(PID|Name|Unit|PIDs)=" | tr '\n' ' ')
+                    info=$(/run/current-system/sw/bin/busctl status "$sender" 2>/dev/null | grep -E "^(PID|Name|Unit|PIDs)=" | tr '\n' ' ')
                     echo "DBUS-SUSPEND-CALLER $(date +%H:%M:%S) $info || $l" >> "$LOG"
                     ;;
                 esac

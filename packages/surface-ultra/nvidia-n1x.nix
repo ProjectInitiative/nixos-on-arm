@@ -65,6 +65,7 @@ let
       patch0009
       patch0010
       patch0011
+      patch0012
     ];
 
     broken = false;

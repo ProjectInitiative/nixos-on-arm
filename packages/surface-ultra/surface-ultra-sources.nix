@@ -106,6 +106,10 @@ in
       url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/c43e20d049889de9fbd0b720bf60e7b6bfdf98f5/pkgbuilds/nvidia-open-dkms/0011-publish-display-events-without-waiting-for-drm-locks.patch";
       hash = "sha256-TohH2bzZP0P/q75xblJEmF78IvnUiVeFs1ldAAeEGXA=";
     };
+    patch0012 = fetchurl {
+      url = "https://raw.githubusercontent.com/teo-casares/omarchy-pkgs/41111a7513ed/hardware/surface-ultra/kernel/combined/nvidia.patch";
+      hash = "sha256-DpHW+Lz3CsaScw5Ut8oByP8UbJ9dwaizI5Ybv5jHg1I=";
+    };
 
     patchesArm = [
       "patch0003"
@@ -116,6 +120,7 @@ in
       "patch0009"
       "patch0010"
       "patch0011"
+      "patch0012"
     ];
   };
 
@@ -130,7 +135,7 @@ in
   surface-ultra-misc = fetchFromGitHub {
     owner = "ikegam";
     repo = "surface-ultra-misc";
-    rev = "8941bf68365168104fe057d37e8c905e047d629f";
-    hash = "sha256-O8xlCUJi/aBqONFsJ27Q67kLviFjWym/qK13l/rixrk=";
+    rev = "48f05294479024a3b8d7701f0b0129db6d790cc2";
+    hash = "sha256-fAzThFTKFVBpJTCe6o2wjmmZfCkAF1nYuKW8Fnk6hhU=";
   };
 }
