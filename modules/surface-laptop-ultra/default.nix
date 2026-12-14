@@ -473,6 +473,9 @@ in
         ++ optionals (cfg.nvmeSuspendQuirk != null) [
           "nvme.quirks=${cfg.nvmeSuspendQuirk}:simple_suspend"
         ]
+        ++ optionals cfg.enableMt8901Platform [
+          "power_wrap_drv.usb4_release=0"
+        ]
         ++ cfg.extraKernelParams;
 
       # S0ix for the NVIDIA GPU (Windows parity for s2idle) + load-order contracts.

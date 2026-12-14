@@ -88,6 +88,10 @@ let
       enable = true;
       comment = "Surface Laptop Ultra: accept EC readback value 8 for BEST_PERFORMANCE";
     };
+    "0026-pci-harden-mtk-power-wrap-sleep.patch" = {
+      enable = enableMt8901Platform;
+      comment = "PCI: harden MediaTek Power Wrap system sleep (disable unsafe runtime PCI host gating)";
+    };
     "0003-surface_aggregator_registry-MSHW0733.patch" = {
       enable = !enableMt8901Platform;
       comment = "SSAM platform hub entry for Surface Laptop Ultra (battery + AC); disabled until the NVDA0240 transport is integrated";

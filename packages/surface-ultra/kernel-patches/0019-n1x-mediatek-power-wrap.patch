@@ -729,10 +729,10 @@ index 000000000..fe924e8e3
 +#endif
 diff --git a/drivers/soc/mediatek/power_wrap/power_wrap.c b/drivers/soc/mediatek/power_wrap/power_wrap.c
 new file mode 100644
-index 000000000..5db9077b5
+index 000000000..0580d9ee5
 --- /dev/null
 +++ b/drivers/soc/mediatek/power_wrap/power_wrap.c
-@@ -0,0 +1,960 @@
+@@ -0,0 +1,1037 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * Copyright (c) 2026 MediaTek Inc.
@@ -862,6 +862,30 @@ index 000000000..5db9077b5
 +static unsigned int pwrap_usb4_nearly;
 +static bool pwrap_usb4_tracking;
 +static bool pwrap_usb4_done;
++static bool pwrap_usb4_armed;
++
++/*
++ * The release suits systems that leave USB4 unused. A system running a USB4
++ * connection manager needs the host routers kept: the N1x laptops, where
++ * thunderbolt_platform drives them, keep them unless told otherwise.
++ */
++static bool usb4_release = true;
++static bool usb4_release_set;
++
++static int usb4_release_param_set(const char *val,
++				  const struct kernel_param *kp)
++{
++	usb4_release_set = true;
++	return param_set_bool(val, kp);
++}
++
++static const struct kernel_param_ops usb4_release_ops = {
++	.set = usb4_release_param_set,
++	.get = param_get_bool,
++};
++module_param_cb(usb4_release, &usb4_release_ops, &usb4_release, 0444);
++MODULE_PARM_DESC(usb4_release,
++		 "Release the USB4 resources left powered by the bootloader once xHCI has bound (default: false on N1x laptops, true elsewhere)");
 +static struct notifier_block pwrap_usb4_nb;
 +
 +/* Controllers found unbound by the collection pass, before commit. */
@@ -1297,6 +1321,16 @@ index 000000000..5db9077b5
 +	return 0;
 +}
 +
++/*
++ * The N1x laptops' I2C controllers (NVDA0200) set them apart from the GB10
++ * desktops (DGX Spark, ASUS Ascent GX10 and the other GB10 systems), which
++ * report the same MT8901 platform id.
++ */
++static bool pwrap_is_n1x_laptop(void)
++{
++	return acpi_dev_present("NVDA0200", NULL, -1);
++}
++
 +/**
 + * pwrap_write_dvfsrc_flag() - Enable DVFSRC via the SPM SYSRAM flag
 + * @dev: device (used for logging)
@@ -1316,6 +1350,16 @@ index 000000000..5db9077b5
 +static void pwrap_write_dvfsrc_flag(struct device *dev)
 +{
 +	void __iomem *vaddr;
++
++	/*
++	 * The flag comes from the N1x laptops' Windows PEP driver. The GB10
++	 * desktops reset at idle when it is set, so leave their firmware
++	 * policy unchanged.
++	 */
++	if (!pwrap_is_n1x_laptop()) {
++		dev_info(dev, "DVFSRC: not an N1x laptop, leaving firmware policy unchanged\n");
++		return;
++	}
 +
 +	vaddr = ioremap(PWRAP_DVFSRC_FLAG_ADDR, PWRAP_DVFSRC_FLAG_LEN);
 +	if (!vaddr) {
@@ -1369,6 +1413,27 @@ index 000000000..5db9077b5
 +
 +	iounmap(vaddr);
 +}
++
++/**
++ * mtk_pwrap_usb4_released() - Whether the USB4 resources are released this boot
++ *
++ * Once the resources are released, the SSPM no longer answers device requests
++ * for the USB4 host routers and stops responding altogether, so a USB4 host
++ * router driver must not send any.
++ *
++ * Return: %true if the release has been armed or issued.
++ */
++bool mtk_pwrap_usb4_released(void)
++{
++	bool armed;
++
++	mutex_lock(&pwrap_usb4_lock);
++	armed = pwrap_usb4_armed;
++	mutex_unlock(&pwrap_usb4_lock);
++
++	return armed;
++}
++EXPORT_SYMBOL_GPL(mtk_pwrap_usb4_released);
 +
 +/*
 + * pwrap_release_usb4_resources() - release USB4 hardware resources via SSPM
@@ -1507,6 +1572,16 @@ index 000000000..5db9077b5
 +	unsigned int i;
 +	int ret;
 +
++	if (!usb4_release_set &&
++	    IS_ENABLED(CONFIG_USB4_PLATFORM_NHI) &&
++	    pwrap_is_n1x_laptop())
++		usb4_release = false;
++
++	if (!usb4_release) {
++		dev_info(dev, "USB4: release disabled, keeping usb4 resources\n");
++		return;
++	}
++
 +	status = acpi_evaluate_integer(ACPI_HANDLE(dev), "PLID", NULL, &plid);
 +	if (ACPI_FAILURE(status)) {
 +		dev_info(dev, "USB4: PLID unavailable (%s), skipping release\n",
@@ -1524,6 +1599,8 @@ index 000000000..5db9077b5
 +	pwrap_usb4_dev = dev;
 +	pwrap_usb4_nb.notifier_call = pwrap_usb4_bus_notify;
 +	ret = bus_register_notifier(&platform_bus_type, &pwrap_usb4_nb);
++	if (!ret)
++		pwrap_usb4_armed = true;
 +	mutex_unlock(&pwrap_usb4_lock);
 +	if (ret) {
 +		dev_err(dev, "USB4: cannot register bus notifier (%d), release not armed\n",
@@ -2306,10 +2383,10 @@ index 000000000..9ea5ba69e
 +}
 diff --git a/include/linux/soc/mediatek/mtk-pwrap.h b/include/linux/soc/mediatek/mtk-pwrap.h
 new file mode 100644
-index 000000000..16d98e387
+index 000000000..a655c7144
 --- /dev/null
 +++ b/include/linux/soc/mediatek/mtk-pwrap.h
-@@ -0,0 +1,121 @@
+@@ -0,0 +1,127 @@
 +/* SPDX-License-Identifier: GPL-2.0 */
 +/*
 + * Copyright (c) 2026 MediaTek Inc.
@@ -2388,6 +2465,7 @@ index 000000000..16d98e387
 +int mtk_pwrap_com_idle(void *dev_ctrl, u8 com_idx);
 +int mtk_pwrap_com_active(void *dev_ctrl, u8 com_idx);
 +void *mtk_pwrap_dev_probe(const char *acpi_path);
++bool mtk_pwrap_usb4_released(void);
 +#else
 +static inline int mtk_send_power_control_req(struct _power_cntrl_request *pwrctlreq)
 +{
@@ -2427,6 +2505,11 @@ index 000000000..16d98e387
 +static inline void *mtk_pwrap_dev_probe(const char *acpi_path)
 +{
 +	return NULL;
++}
++
++static inline bool mtk_pwrap_usb4_released(void)
++{
++	return false;
 +}
 +#endif /* CONFIG_MTK_POWER_WRAP */
 +
