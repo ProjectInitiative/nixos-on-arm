@@ -585,17 +585,17 @@ in
     '';
 
     environment.etc."libinput/local-overrides.quirks".text = ''
-      # Surface Laptop Ultra (N1X) ELAN touchpad: advertises pressure 0-2048 but
-      # real touches report ~20-40, so libinput's pressure threshold (~204)
-      # rejects every touch. Ignore the pressure axes; fall back to plain
-      # contact detection. (Upstream candidate: INPUT_PROP_PRESSUREPAD, as for
-      # Elan 04F3:3355.)
+      # Surface Laptop Ultra (N1X) ELAN 04F3:3358 touchpad reports physical
+      # force in Tip Pressure (0-2048), not contact size, so libinput's
+      # default ~10% (~204) contact-size threshold rejects real touches (~20-40).
+      # Mark it as INPUT_PROP_PRESSUREPAD (matching upstream omarchy-pkgs
+      # hid.patch / 99-surface-laptop8.quirks) instead of stripping pressure.
       [Surface Laptop Ultra Touchpad]
       MatchUdevType=touchpad
       MatchBus=i2c
       MatchVendor=0x04F3
       MatchProduct=0x3358
-      AttrEventCode=-ABS_MT_PRESSURE;-ABS_PRESSURE;
+      AttrInputProp=+INPUT_PROP_PRESSUREPAD
     '';
 
     # ------------------------------------------------------------------
