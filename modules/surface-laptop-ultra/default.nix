@@ -378,9 +378,11 @@ in
                 # GPU carveout memmap (n1x_carveout_memmap) needs these:
                 ZONE_DEVICE = yes;
                 DEVICE_PRIVATE = yes;
-                # Keep IOMMU_DEFAULT_DMA_STRICT=y so NVIDIA GSP's memdescCheckContiguity
-                # gets a Translated IOMMU domain, while allowing SMMU bypass for
-                # unattached platform DMA (camsv_b camera ISP).
+                # Default to IOMMU_DEFAULT_PASSTHROUGH=y + SMMU bypass so unattached
+                # platform DMA (camsv_b camera ISP) works, while 0035 forces the
+                # NVIDIA iGPU (0x2E03) to IOMMU_DOMAIN_DMA for GSP contiguity.
+                IOMMU_DEFAULT_DMA_STRICT = lib.mkForce no;
+                IOMMU_DEFAULT_PASSTHROUGH = lib.mkForce yes;
                 ARM_SMMU_DISABLE_BYPASS_BY_DEFAULT = lib.mkForce no;
               } // optionalAttrs cfg.enableMt8901Platform {
                 # ACPI-only drivers added by the 001x/002x MT8901 series.
