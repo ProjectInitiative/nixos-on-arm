@@ -304,7 +304,10 @@ in
     hardware.firmware = optional (cfg.enableCamera && cfg.cameraFirmware != null) slu.surface-ultra-camera;
 
     environment.sessionVariables.ALSA_CONFIG_UCM2 = "/etc/alsa/ucm2";
-    systemd.user.services.wireplumber.environment.ALSA_CONFIG_UCM2 = "/etc/alsa/ucm2";
+    systemd.user.services.wireplumber.environment = {
+      ALSA_CONFIG_UCM2 = "/etc/alsa/ucm2";
+      LIBCAMERA_SOFTISP_MODE = "cpu";
+    };
 
     # ------------------------------------------------------------------
     # Kernel & boot
@@ -512,6 +515,10 @@ in
         softdep surface_aggregator pre: n1x_ssam_uartclk
         options n1x_ssam_clients profile=1
         ${optionalString cfg.enableWakeTimer "options n1x_wake_timer period=${toString cfg.wakeTimerPeriod}"}
+        ${optionalString (cfg.enableCamera && cfg.cameraFirmware != null) ''
+          options surface_ccu_boot go=1
+          softdep surface_ultra_cam pre: surface_ccu_boot
+        ''}
 '';
 
       kernelModules = [
@@ -525,6 +532,7 @@ in
       ++ optionals cfg.enableSpiHidAls [ "n1x_spi_hid" ]
       ++ optionals cfg.enableSapdLps0 [ "n1x_sapd_lps0" ]
       ++ optionals cfg.enableWakeTimer [ "n1x_wake_timer" ]
+      ++ optionals (cfg.enableCamera && cfg.cameraFirmware != null) [ "surface_ccu_boot" "surface_ultra_cam" ]
       # acpi_configfs must be loaded before the thermal-SSDT unit runs.
       ++ optionals cfg.enableThermalSsdt [ "acpi_configfs" ];
     };
