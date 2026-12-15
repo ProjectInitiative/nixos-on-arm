@@ -151,6 +151,17 @@ in
 '';
     };
 
+    rt1320Firmware = mkOption {
+      type = types.nullOr types.path;
+      default = null;
+      description = ''
+        Store path to a firmware package directory containing
+        lib/firmware/realtek/rt1320/rt1320_*.dat (extracted from Windows).
+        When set, enables ikegam's patched rt1320-sdw.ko and raises speaker
+        gain from -9 dB to -1.5 dB with full DSP voicing.
+      '';
+    };
+
     enableThermald = mkOption {
       type = types.bool;
       default = true;
@@ -301,7 +312,9 @@ in
       }
     ];
 
-    hardware.firmware = optional (cfg.enableCamera && cfg.cameraFirmware != null) slu.surface-ultra-camera;
+    hardware.firmware =
+      optional (cfg.enableCamera && cfg.cameraFirmware != null) slu.surface-ultra-camera
+      ++ optional (cfg.rt1320Firmware != null) cfg.rt1320Firmware;
 
     environment.sessionVariables.ALSA_CONFIG_UCM2 = "/etc/alsa/ucm2";
     systemd.user.services.wireplumber.environment = {
@@ -367,6 +380,7 @@ in
                 SND_SOC_MTK_SDCA = module;
                 SND_SOC_MT8901 = module;
                 SND_SOC_MT8901_LEGACY_SDW_MACH = module;
+                USB4_PLATFORM_NHI = module;
               });
             }).overrideAttrs
               (old: optionalAttrs cfg.enableSccache (let
@@ -446,6 +460,7 @@ in
         ++ optional cfg.enablePowerButton slu.n1x-power-button
         ++ optional cfg.enableSpiHidAls slu.n1x-spi-hid
         ++ optional cfg.enableAudioJack slu.surface-ultra-audio-jack
+        ++ optional (cfg.enableMt8901Platform && cfg.rt1320Firmware != null) slu.surface-ultra-speaker-amp
         ++ optional cfg.enableSapdLps0 slu.n1x-sapd-lps0
         ++ optional cfg.enableWakeTimer slu.n1x-wake-timer;
 
@@ -488,6 +503,7 @@ in
           "pci=hpbussize=0x20"
           "mem_sleep_default=s2idle"
         "pcie_aspm.policy=powersave"
+        "nvidia_drm.fbdev=0"
           "console=tty0"
           "acpi=nospcr"
           "initramfs_async=0"
@@ -519,6 +535,9 @@ in
         ${optionalString (cfg.enableCamera && cfg.cameraFirmware != null) ''
           options surface_ccu_boot go=1
           softdep surface_ultra_cam pre: surface_ccu_boot
+        ''}
+        ${optionalString (cfg.enableMt8901Platform && cfg.rt1320Firmware != null) ''
+          options snd_soc_rt1320_sdw silence_detect=0
         ''}
 '';
 
@@ -704,10 +723,14 @@ in
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
-        ExecStart = pkgs.writeShellScript "n1x-rt1320-stereo" ''
-          ${pkgs.alsa-utils}/bin/amixer -q -c mt8901soundwire cset name="rt1320-1 RX Channel Select" 2 || true
-          ${pkgs.alsa-utils}/bin/amixer -q -c mt8901soundwire cset name="rt1320-2 RX Channel Select" 3 || true
-        '';
+        ExecStart =
+          if (cfg.enableMt8901Platform && cfg.rt1320Firmware != null) then
+            "${slu.surface-ultra-speaker-amp}/bin/speaker-amp-gain"
+          else
+            pkgs.writeShellScript "n1x-rt1320-stereo" ''
+              ${pkgs.alsa-utils}/bin/amixer -q -c mt8901soundwire cset name="rt1320-1 RX Channel Select" 2 || true
+              ${pkgs.alsa-utils}/bin/amixer -q -c mt8901soundwire cset name="rt1320-2 RX Channel Select" 3 || true
+            '';
       };
     };
 

@@ -96,6 +96,10 @@ let
       enable = enableMt8901Platform;
       comment = "N1X power: pmdomain/cpuidle-psci idle-state fixes, CPPC auto_sel_mode, gic-v3, sbsa_gwdt";
     };
+    "0028-n1x-thunderbolt-usb4.patch" = {
+      enable = enableMt8901Platform;
+      comment = "N1X USB4/Thunderbolt: ACPI platform NHI driver (thunderbolt_platform) + N1x CL-state/bridge quirks";
+    };
     "0003-surface_aggregator_registry-MSHW0733.patch" = {
       enable = !enableMt8901Platform;
       comment = "SSAM platform hub entry for Surface Laptop Ultra (battery + AC); disabled until the NVDA0240 transport is integrated";

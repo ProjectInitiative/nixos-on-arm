@@ -73,6 +73,10 @@ let
     inherit sources kernel kernelModuleMakeFlags;
   };
 
+  surface-ultra-speaker-amp = callPackage ./surface-ultra-speaker-amp {
+    inherit sources kernel kernelModuleMakeFlags;
+  };
+
   n1x-sapd-lps0 = callPackage ./n1x-sapd-lps0 {
     inherit sources kernel kernelModuleMakeFlags;
   };
@@ -105,6 +109,7 @@ in
     n1x-power-button
     n1x-spi-hid
     surface-ultra-audio-jack
+    surface-ultra-speaker-amp
     n1x-sapd-lps0
     n1x-wake-timer
     n1x-thermal-ssdt
@@ -126,6 +131,7 @@ in
       n1x-power-button
       n1x-spi-hid
       surface-ultra-audio-jack
+    surface-ultra-speaker-amp
       n1x-sapd-lps0
       n1x-wake-timer
       n1x-thermal-ssdt
