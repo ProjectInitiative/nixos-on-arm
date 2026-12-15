@@ -510,7 +510,6 @@ in
           "pci=hpbussize=0x20"
           "mem_sleep_default=s2idle"
         "pcie_aspm.policy=powersave"
-        "nvidia_drm.fbdev=0"
           "console=tty0"
           "acpi=nospcr"
           "initramfs_async=0"
