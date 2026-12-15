@@ -316,10 +316,17 @@ in
       optional (cfg.enableCamera && cfg.cameraFirmware != null) slu.surface-ultra-camera
       ++ optional (cfg.rt1320Firmware != null) cfg.rt1320Firmware;
 
-    environment.sessionVariables.ALSA_CONFIG_UCM2 = "/etc/alsa/ucm2";
+    environment.sessionVariables = {
+      ALSA_CONFIG_UCM2 = "/etc/alsa/ucm2";
+      LIBCAMERA_SOFTISP_MODE = "cpu";
+      LIBCAMERA_CONFIG_DIR = "${slu.surface-ultra-camera}/share/libcamera";
+      LIBCAMERA_IPA_CONFIG_PATH = "${slu.surface-ultra-camera}/share/libcamera/ipa";
+    };
     systemd.user.services.wireplumber.environment = {
       ALSA_CONFIG_UCM2 = "/etc/alsa/ucm2";
       LIBCAMERA_SOFTISP_MODE = "cpu";
+      LIBCAMERA_CONFIG_DIR = "${slu.surface-ultra-camera}/share/libcamera";
+      LIBCAMERA_IPA_CONFIG_PATH = "${slu.surface-ultra-camera}/share/libcamera/ipa";
     };
 
     # ------------------------------------------------------------------
@@ -534,6 +541,7 @@ in
         ${optionalString cfg.enableWakeTimer "options n1x_wake_timer period=${toString cfg.wakeTimerPeriod}"}
         ${optionalString (cfg.enableCamera && cfg.cameraFirmware != null) ''
           options surface_ccu_boot go=1
+          options surface_ultra_cam mdev_name=mtk-seninf
           softdep surface_ultra_cam pre: surface_ccu_boot
         ''}
         ${optionalString (cfg.enableMt8901Platform && cfg.rt1320Firmware != null) ''
