@@ -73,6 +73,26 @@ stdenv.mkDerivation {
       # package self-contained.
       mkdir -p $out/share/libcamera
       cp -r $src/libcamera/* $out/share/libcamera/ 2>/dev/null || true
+      # Neutralize the ~9% green bias in libcamera 0.7.0's simple IPA on OV02C10
+      # (measured avg R:148.3 G:145.5 B:148.9 vs stock R:152.8 G:166.1 B:157.0).
+      cat > $out/share/libcamera/ipa/simple/ov02c10.yaml <<'EOF'
+# SPDX-License-Identifier: CC0-1.0
+%YAML 1.1
+---
+version: 1
+algorithms:
+  - BlackLevel:
+      blackLevel: 4096
+  - Awb:
+  - Ccm:
+      ccms:
+        - ct: 6500
+          ccm: [ 1.4206, -0.3522, -0.0684,
+                 -0.1650,  1.1480, -0.0629,
+                 -0.1794, -0.3522,  1.5316 ]
+  - Adjust:
+  - Agc:
+EOF
     '';
 
   meta = with lib; {
