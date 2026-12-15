@@ -28,11 +28,17 @@
 
 stdenv.mkDerivation {
   pname = "surface-ultra-camera";
-  version = "unstable-2026-11-10";
+  version = "unstable-2026-12-13";
 
   src = sources.surface-ultra-camera;
 
-  sourceRoot = "source/kernel";
+  patches = [
+    ./0001-ccu-probe.patch
+    ./0002-buffer-compaction.patch
+    ./0003-clock-release.patch
+    ./0004-surface-dmi.patch
+    ./0005-front-retry.patch
+  ];
 
   nativeBuildInputs = kernel.moduleBuildDependencies;
 
@@ -41,7 +47,7 @@ stdenv.mkDerivation {
   # modules: M=<src kernel dir>, ARCH matching the target.
   buildPhase = ''
     runHook preBuild
-    make -C ${kernel.dev}/lib/modules/${kernel.modDirVersion}/build M=$(pwd) \
+    make -C ${kernel.dev}/lib/modules/${kernel.modDirVersion}/build M=$(pwd)/kernel \
       ARCH=${if kernel.stdenv.hostPlatform.isAarch64 then "arm64" else "x86_64"} \
       modules
     runHook postBuild
@@ -49,7 +55,7 @@ stdenv.mkDerivation {
 
   installPhase = ''
     runHook preInstall
-    make -C ${kernel.dev}/lib/modules/${kernel.modDirVersion}/build M=$(pwd) \
+    make -C ${kernel.dev}/lib/modules/${kernel.modDirVersion}/build M=$(pwd)/kernel \
       ARCH=${if kernel.stdenv.hostPlatform.isAarch64 then "arm64" else "x86_64"} \
       INSTALL_MOD_PATH=$out modules_install
     runHook postInstall

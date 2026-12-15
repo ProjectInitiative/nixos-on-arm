@@ -1,0 +1,56 @@
+From 102d5edbaa4242c249ba79546f45e68aac895033 Mon Sep 17 00:00:00 2001
+From: Teo Casares <196403899+teo-casares@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 04:22:11 -0500
+Subject: [PATCH 4/4] Limit the hard-coded camera register layout to Surface
+ Laptop Ultra
+
+The NVDA8600 ACPI ID describes the root of trust. Other N1X systems can have this device without sharing the same sensor board. Check the DMI vendor and product before either module maps registers or requests GPIOs.
+
+diff --git a/kernel/sucam_main.c b/kernel/sucam_main.c
+index d5f1480..01d55ff 100644
+--- a/kernel/sucam_main.c
++++ b/kernel/sucam_main.c
+@@ -9,6 +9,7 @@
+ #include <linux/acpi.h>
+ #include <linux/delay.h>
+ #include <linux/dma-mapping.h>
++#include <linux/dmi.h>
+ #include <linux/interrupt.h>
+ #include <linux/module.h>
+ #include <linux/platform_device.h>
+@@ -761,6 +762,11 @@ static int __init sucam_init(void)
+ 	static const struct sucam_cfg *cfgs[] = { &sucam_front_cfg, &sucam_ir_cfg };
+ 	int i, ret;
+ 
++	/* Register addresses and GPIO wiring are specific to this board. */
++	if (!dmi_match(DMI_SYS_VENDOR, "Microsoft Corporation") ||
++	    !dmi_match(DMI_PRODUCT_NAME, "Microsoft Surface Laptop Ultra"))
++		return -ENODEV;
++
+ 	ret = platform_driver_register(&sucam_driver);
+ 	if (ret)
+ 		return ret;
+diff --git a/kernel/surface_ccu_boot.c b/kernel/surface_ccu_boot.c
+index 7fd4d6d..8e84193 100644
+--- a/kernel/surface_ccu_boot.c
++++ b/kernel/surface_ccu_boot.c
+@@ -22,6 +22,7 @@
+ #include <linux/acpi.h>
+ #include <linux/delay.h>
+ #include <linux/dma-mapping.h>
++#include <linux/dmi.h>
+ #include <linux/firmware.h>
+ #include <linux/io.h>
+ #include <linux/iopoll.h>
+@@ -390,6 +391,11 @@ static int surface_ccu_boot_probe(struct platform_device *pdev)
+ 	struct ccu_boot *cb;
+ 	int ret;
+ 
++	/* Register addresses and GPIO wiring are specific to this board. */
++	if (!dmi_match(DMI_SYS_VENDOR, "Microsoft Corporation") ||
++	    !dmi_match(DMI_PRODUCT_NAME, "Microsoft Surface Laptop Ultra"))
++		return -ENODEV;
++
+ 	cb = devm_kzalloc(dev, sizeof(*cb), GFP_KERNEL);
+ 	if (!cb)
+ 		return -ENOMEM;

@@ -1,0 +1,107 @@
+Subject: [PATCH] media: surface-ultra: bound retries for front camera DMA buffers
+
+Based on the Surface Laptop Ultra driver by Hiroyuki Ikegami (@ikegam).
+
+Fragmentation can leave libcamera with fewer than four raw front
+buffers even after __GFP_RETRY_MAYFAIL compaction. Retry only -ENOMEM
+on the first four standard buffers. Limit each buffer to two retries
+and skip retries once 120 ms have elapsed since queue setup.
+
+A DMA allocation already in progress can still take longer. Keep the
+allocator error message but avoid repeated full allocation traces.
+Leave IR allocation, capture timing and CCU handling unchanged.
+
+---
+diff --git a/kernel/sucam.h b/kernel/sucam.h
+--- a/kernel/sucam.h
++++ b/kernel/sucam.h
+@@ -11,6 +11,7 @@
+ #include <linux/gpio/consumer.h>
+ #include <linux/i2c.h>
+ #include <linux/kthread.h>
++#include <linux/ktime.h>
+ #include <linux/list.h>
+ #include <linux/mutex.h>
+ #include <linux/spinlock.h>
+@@ -130,6 +131,7 @@
+ 	struct v4l2_device v4l2_dev;
+ 	struct video_device vdev;
+ 	struct vb2_queue queue;
++	ktime_t retry_until;		/* front DMA allocation deadline */
+ 	struct v4l2_ctrl_handler ctrls;
+ 	struct v4l2_ctrl *exposure, *again, *dgain;
+ 	u32 vts;			/* front sensor frame length, lines */
+diff --git a/kernel/sucam_main.c b/kernel/sucam_main.c
+--- a/kernel/sucam_main.c
++++ b/kernel/sucam_main.c
+@@ -11,6 +11,7 @@
+ #include <linux/dma-mapping.h>
+ #include <linux/dmi.h>
+ #include <linux/interrupt.h>
++#include <linux/ktime.h>
+ #include <linux/module.h>
+ #include <linux/platform_device.h>
+ #include <media/v4l2-event.h>
+@@ -171,10 +172,40 @@
+ }
+ 
+ /* ---------- vb2 ---------- */
++static struct vb2_mem_ops sucam_front_memops __ro_after_init;
++
++static void *sucam_front_alloc(struct vb2_buffer *vb, struct device *dev,
++			       unsigned long size)
++{
++	struct sucam *cam = vb2_get_drv_priv(vb->vb2_queue);
++	unsigned int delay;
++	void *buf;
++
++	buf = vb2_dma_contig_memops.alloc(vb, dev, size);
++	/* Only retry the first four raw front buffers. */
++	if (vb->index >= 4 || size != PAGE_ALIGN(SUCAM_W * SUCAM_H * 2))
++		return buf;
++
++	/* Charge allocator and scheduler delays to the same pool budget. */
++	for (delay = 20; buf == ERR_PTR(-ENOMEM) && delay <= 40; delay *= 2) {
++		if (!ktime_before(ktime_add_ms(ktime_get(), delay), cam->retry_until))
++			break;
++		if (msleep_interruptible(delay) ||
++		    !ktime_before(ktime_get(), cam->retry_until))
++			break;
++		buf = vb2_dma_contig_memops.alloc(vb, dev, size);
++	}
++	return buf;
++}
++
+ static int sucam_queue_setup(struct vb2_queue *q, unsigned int *nbuf, unsigned int *nplanes,
+ 			     unsigned int sizes[], struct device *alloc_devs[])
+ {
+ 	struct sucam *cam = vb2_get_drv_priv(q);
++
++	/* The queue lock serializes setup and allocation for each request. */
++	if (!cam->cfg->ir)
++		cam->retry_until = ktime_add_ms(ktime_get(), 120);
+ 
+ 	if (*nplanes)
+ 		return sizes[0] < frame_size(cam) ? -EINVAL : 0;
+@@ -686,8 +717,10 @@
+ 	 * Without CMA, fragmentation can leave libcamera short of buffers.
+ 	 * Allow the allocator to retry compaction before giving up.
+ 	 */
+-	if (!cam->cfg->ir)
+-		q->gfp_flags = __GFP_RETRY_MAYFAIL;
++	if (!cam->cfg->ir) {
++		q->mem_ops = &sucam_front_memops;
++		q->gfp_flags = __GFP_RETRY_MAYFAIL | __GFP_NOWARN;
++	}
+ 	q->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
+ 	q->min_queued_buffers = 1;
+ 	q->lock = &cam->lock;
+@@ -767,6 +800,8 @@
+ 	    !dmi_match(DMI_PRODUCT_NAME, "Microsoft Surface Laptop Ultra"))
+ 		return -ENODEV;
+ 
++	sucam_front_memops = vb2_dma_contig_memops;
++	sucam_front_memops.alloc = sucam_front_alloc;
+ 	ret = platform_driver_register(&sucam_driver);
+ 	if (ret)
+ 		return ret;

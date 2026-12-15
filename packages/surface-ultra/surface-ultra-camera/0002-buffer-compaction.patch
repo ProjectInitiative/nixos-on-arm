@@ -1,0 +1,26 @@
+From 7cf3e67d8416c14174f56fb385d3d9b145bb50c6 Mon Sep 17 00:00:00 2001
+From: Teo Casares <196403899+teo-casares@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 04:19:59 -0500
+Subject: [PATCH 2/4] sucam: let the allocator retry compaction for full HD
+ capture
+
+On the Surface Laptop Ultra, opening the PipeWire camera in Chromium intermittently failed to allocate 4165632 bytes with GFP_KERNEL | GFP_DMA. Allow the page allocator to retry these costly requests while keeping the 32-bit DMA mask and the normal allocation failure path.
+
+diff --git a/kernel/sucam_main.c b/kernel/sucam_main.c
+index c3920b8..86f5053 100644
+--- a/kernel/sucam_main.c
++++ b/kernel/sucam_main.c
+@@ -680,6 +680,13 @@ static int sucam_probe(struct platform_device *pdev)
+ 	q->buf_struct_size = sizeof(struct sucam_buf);
+ 	q->ops = &sucam_vb2_ops;
+ 	q->mem_ops = &vb2_dma_contig_memops;
++	/*
++	 * A raw front frame takes an order-10 allocation on 4 KiB kernels.
++	 * Without CMA, fragmentation can leave libcamera short of buffers.
++	 * Allow the allocator to retry compaction before giving up.
++	 */
++	if (!cam->cfg->ir)
++		q->gfp_flags = __GFP_RETRY_MAYFAIL;
+ 	q->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
+ 	q->min_queued_buffers = 1;
+ 	q->lock = &cam->lock;

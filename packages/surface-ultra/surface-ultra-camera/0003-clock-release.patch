@@ -1,0 +1,33 @@
+From 72781b96d9f9629df90b426e76fa944fb551f4df Mon Sep 17 00:00:00 2001
+From: Teo Casares <196403899+teo-casares@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 04:19:59 -0500
+Subject: [PATCH 3/4] sucam: release the shared HFRP votes on module exit
+
+
+diff --git a/kernel/sucam_main.c b/kernel/sucam_main.c
+index 86f5053..d5f1480 100644
+--- a/kernel/sucam_main.c
++++ b/kernel/sucam_main.c
+@@ -792,6 +792,22 @@ static void __exit sucam_exit(void)
+ {
+ 	int i;
+ 
++	/*
++	 * Neither video node is in use at module exit. Drop the shared HFRP
++	 * votes once while the mailbox is still mapped. Otherwise each driver
++	 * reload with a stream in between leaves another set outstanding.
++	 */
++	for (i = 0; i < ARRAY_SIZE(sucam_pdev); i++) {
++		struct device *dev = &sucam_pdev[i]->dev;
++
++		device_lock(dev);
++		if (device_is_bound(dev)) {
++			sucam_hw_power_release(dev_get_drvdata(dev));
++			device_unlock(dev);
++			break;
++		}
++		device_unlock(dev);
++	}
+ 	for (i = ARRAY_SIZE(sucam_pdev) - 1; i >= 0; i--)
+ 		if (sucam_pdev[i])
+ 			platform_device_unregister(sucam_pdev[i]);

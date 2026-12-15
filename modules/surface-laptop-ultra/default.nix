@@ -487,6 +487,7 @@ in
           "module_blacklist=nouveau"
           "pci=hpbussize=0x20"
           "mem_sleep_default=s2idle"
+        "pcie_aspm.policy=powersave"
           "console=tty0"
           "acpi=nospcr"
           "initramfs_async=0"
@@ -613,6 +614,11 @@ in
       # Restart power-profiles-daemon once SSAM registers /sys/class/platform-profile
       # (PPD only probes platform-profile at startup, before SSAM loads).
       ACTION=="add", SUBSYSTEM=="platform-profile", RUN+="${pkgs.systemd}/bin/systemctl --no-block try-restart power-profiles-daemon.service"
+
+      # [runtime-pm] enable PCIe runtime PM on NVMe (Sandisk 15b7:5050) and
+      # Wi-Fi (MT7925 14c3:7925) to reduce idle battery draw.
+      ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x15b7", ATTR{device}=="0x5050", TEST=="power/control", ATTR{power/control}="auto"
+      ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x14c3", ATTR{device}=="0x7925", TEST=="power/control", ATTR{power/control}="auto"
     '';
 
     services.udev.extraHwdb = ''
@@ -685,6 +691,26 @@ in
       };
     };
 
+    # Wi-Fi power save (~0.4 W savings on MT7925 on battery).
+    networking.networkmanager.wifi.powersave = mkDefault true;
+
+    # Stereo channel routing for the dual RT1320 speaker amps:
+    # default sends L,R to both amps; set amp 1 = L,L (2) and amp 2 = R,R (3).
+    systemd.services.n1x-rt1320-stereo = mkIf cfg.enableTools {
+      description = "Surface Laptop Ultra: RT1320 L/R stereo channel routing";
+      after = [ "n1x-sdw-settle.service" ];
+      wants = [ "n1x-sdw-settle.service" ];
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        ExecStart = pkgs.writeShellScript "n1x-rt1320-stereo" ''
+          ${pkgs.alsa-utils}/bin/amixer -q -c mt8901soundwire cset name="rt1320-1 RX Channel Select" 2 || true
+          ${pkgs.alsa-utils}/bin/amixer -q -c mt8901soundwire cset name="rt1320-2 RX Channel Select" 3 || true
+        '';
+      };
+    };
+
     systemd.services.n1x-sdw-settle = mkIf cfg.enableTools {
       description = "One soft SoundWire link reset after the card appears";
       after = [ "sound.target" ];
@@ -735,9 +761,6 @@ in
           [ -w "$d/power/wakeup" ] && echo disabled > "$d/power/wakeup"
         done
       } || true
-      # Restart power-profiles-daemon once SSAM registers /sys/class/platform-profile
-      # (PPD only probes platform-profile at startup, before SSAM loads).
-      ACTION=="add", SUBSYSTEM=="platform-profile", RUN+="${pkgs.systemd}/bin/systemctl --no-block try-restart power-profiles-daemon.service"
     '';
     # Only re-enable on lid-OPEN resume: the wake-timer hook re-suspends
     # while the lid is still closed, and with wakeup re-enabled the power
@@ -749,9 +772,6 @@ in
           [ -w "$d/power/wakeup" ] && echo enabled > "$d/power/wakeup"
         done
       fi
-      # Restart power-profiles-daemon once SSAM registers /sys/class/platform-profile
-      # (PPD only probes platform-profile at startup, before SSAM loads).
-      ACTION=="add", SUBSYSTEM=="platform-profile", RUN+="${pkgs.systemd}/bin/systemctl --no-block try-restart power-profiles-daemon.service"
     '';
 
     # Keyboard backlight LED (uleds -> hidraw; F5 keys via gsd once the
