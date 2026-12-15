@@ -539,6 +539,7 @@ in
         options n1x_ssam_clients profile=1
         ${optionalString cfg.enableWakeTimer "options n1x_wake_timer period=${toString cfg.wakeTimerPeriod}"}
         ${optionalString (cfg.enableCamera && cfg.cameraFirmware != null) ''
+          blacklist ov02c10
           options surface_ccu_boot go=1
           options surface_ultra_cam mdev_name=mtk-seninf
           softdep surface_ultra_cam pre: surface_ccu_boot
