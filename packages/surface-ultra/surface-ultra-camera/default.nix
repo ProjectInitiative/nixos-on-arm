@@ -73,6 +73,7 @@ stdenv.mkDerivation {
       # package self-contained.
       mkdir -p $out/share/libcamera
       cp -r $src/libcamera/* $out/share/libcamera/ 2>/dev/null || true
+      chmod -R u+w $out/share/libcamera
       # Neutralize the ~9% green bias in libcamera 0.7.0's simple IPA on OV02C10
       # (measured avg R:148.3 G:145.5 B:148.9 vs stock R:152.8 G:166.1 B:157.0).
       cat > $out/share/libcamera/ipa/simple/ov02c10.yaml <<'EOF'
