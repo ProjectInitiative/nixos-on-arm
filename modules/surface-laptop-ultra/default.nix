@@ -677,6 +677,9 @@ in
     # must match the machine-table entry from kernel patch 0005.
     environment.etc = {
       "alsa/ucm2".source = sluUcm2;
+      "libcamera/configuration.yaml" = mkIf cfg.enableCamera {
+        source = "${slu.surface-ultra-camera}/share/libcamera/configuration.yaml";
+      };
       "systemd/system-sleep/n1x-wake-timer" = mkIf cfg.enableWakeTimer {
         source = "${slu.n1x-wake-timer}/lib/systemd/system-sleep/n1x-wake-timer";
         mode = "0755";
