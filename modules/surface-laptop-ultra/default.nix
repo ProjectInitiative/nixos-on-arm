@@ -40,6 +40,22 @@ with lib;
 let
   cfg = config.hardware.surface-laptop-ultra;
 
+  # Merged UCM2 tree: stock alsa-ucm-conf + SLU's mt8901-soundwir profile.
+  # Pointing ALSA_CONFIG_UCM2 here avoids rebuilding alsa-lib's reverse deps.
+  sluUcm2 = pkgs.runCommand "slu-alsa-ucm2" { } ''
+    mkdir -p $out/conf.d/mt8901-soundwir
+    for f in ${pkgs.alsa-ucm-conf}/share/alsa/ucm2/*; do
+      [ "$(basename "$f")" = "conf.d" ] || ln -s "$f" $out/
+    done
+    for f in ${pkgs.alsa-ucm-conf}/share/alsa/ucm2/conf.d/*; do
+      ln -s "$f" $out/conf.d/
+    done
+    ln -s ${slu.sources.gist.ucmCardConf} \
+      $out/conf.d/mt8901-soundwir/MicrosoftCorporation-MicrosoftSurfaceLaptopUltra-124I00142T000M0000000.conf
+    ln -s ${slu.sources.gist.ucmHiFiConf} \
+      $out/conf.d/mt8901-soundwir/HiFi-surface-laptop-ultra.conf
+  '';
+
   # Pinned sources + all packages. The out-of-tree modules must vermagic-match
   # the booting kernel, so build them against the PATCHED kernel from
   # boot.kernelPackages (config.kernelPackages default wraps
@@ -284,6 +300,11 @@ in
         message = "surface-laptop-ultra: ssam-helper modules replace the need for the SSAM kernel patches; useSsamHelperModules and ssamUartViaAggregator are mutually exclusive.";
       }
     ];
+
+    hardware.firmware = optional (cfg.enableCamera && cfg.cameraFirmware != null) slu.surface-ultra-camera;
+
+    environment.sessionVariables.ALSA_CONFIG_UCM2 = "/etc/alsa/ucm2";
+    systemd.user.services.wireplumber.environment.ALSA_CONFIG_UCM2 = "/etc/alsa/ucm2";
 
     # ------------------------------------------------------------------
     # Kernel & boot
@@ -615,10 +636,7 @@ in
     # over the alsa-ucm-conf package's /share/alsa/ucm2 tree. The card name
     # must match the machine-table entry from kernel patch 0005.
     environment.etc = {
-      "alsa/ucm2/conf.d/mt8901-soundwir/MicrosoftCorporation-MicrosoftSurfaceLaptopUltra-124I00142T000M0000000.conf".source =
-        "${slu.sources.gist.ucmCardConf}";
-      "alsa/ucm2/conf.d/mt8901-soundwir/HiFi-surface-laptop-ultra.conf".source =
-        "${slu.sources.gist.ucmHiFiConf}";
+      "alsa/ucm2".source = sluUcm2;
       "systemd/system-sleep/n1x-wake-timer" = mkIf cfg.enableWakeTimer {
         source = "${slu.n1x-wake-timer}/lib/systemd/system-sleep/n1x-wake-timer";
         mode = "0755";
