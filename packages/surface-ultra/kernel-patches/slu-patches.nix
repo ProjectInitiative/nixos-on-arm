@@ -100,6 +100,30 @@ let
       enable = enableMt8901Platform;
       comment = "N1X USB4/Thunderbolt: ACPI platform NHI driver (thunderbolt_platform) + N1x CL-state/bridge quirks";
     };
+    "0029-acpi-processor-idle-s2idle-tick.patch" = {
+      enable = enableMt8901Platform;
+      comment = "ACPI processor_idle: freeze tick/timekeeping in s2idle on FFH LPI states (fixes >3min watchdog kills)";
+    };
+    "0030-acpi-processor-idle-n1x-drips.patch" = {
+      enable = enableMt8901Platform;
+      comment = "ACPI processor_idle: add DRIPS wake latency so s2idle reaches N1x Standby-DRIPS";
+    };
+    "0031-pci-n1x-nvme-l1ss.patch" = {
+      enable = enableMt8901Platform;
+      comment = "PCI quirks: allow ASPM L1 and PCI-PM L1.1/L1.2 on N1x NVMe link so SoC sleeps <1W";
+    };
+    "0032-power-wrap-lps0-mt8901.patch" = {
+      enable = enableMt8901Platform;
+      comment = "power_wrap: send LPS0 _DSM notifications on MT8901 for EC sleep state & lid wake";
+    };
+    "0033-power-wrap-default-s2idle.patch" = {
+      enable = enableMt8901Platform;
+      comment = "power_wrap: default to s2idle on MT8901 FADT LOW_POWER_S0 systems";
+    };
+    "0034-nvme-pci-slu-simple-suspend.patch" = {
+      enable = true;
+      comment = "nvme-pci: set NVME_QUIRK_SIMPLE_SUSPEND on Surface Laptop Ultra so s2idle shuts drive down";
+    };
     "0003-surface_aggregator_registry-MSHW0733.patch" = {
       enable = !enableMt8901Platform;
       comment = "SSAM platform hub entry for Surface Laptop Ultra (battery + AC); disabled until the NVDA0240 transport is integrated";
