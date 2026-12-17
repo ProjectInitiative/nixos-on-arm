@@ -23,7 +23,7 @@ The platform is recognised by its platform extension device, NVDA6210.
 
 --- a/drivers/pci/quirks.c
 +++ b/drivers/pci/quirks.c
-@@ -5891,6 +5891,30 @@
+@@ -5891,6 +5891,41 @@
  DECLARE_PCI_FIXUP_CLASS_RESUME_EARLY(PCI_VENDOR_ID_NVIDIA, PCI_ANY_ID,
  			       PCI_BASE_CLASS_DISPLAY, 16, quirk_nvidia_hda);
  
@@ -49,6 +49,17 @@ The platform is recognised by its platform extension device, NVDA6210.
 +}
 +DECLARE_PCI_FIXUP_CLASS_FINAL(PCI_ANY_ID, PCI_ANY_ID,
 +			      PCI_CLASS_STORAGE_EXPRESS, 0, quirk_n1x_nvme_l1ss);
++
++static void quirk_n1x_pcie_l1(struct pci_dev *pdev)
++{
++	if (!acpi_dev_present("NVDA6210", NULL, -1))
++		return;
++
++	if (!pci_enable_link_state(pdev, PCIE_LINK_STATE_L1))
++		pci_info(pdev, "N1x: allowing ASPM L1\n");
++}
++DECLARE_PCI_FIXUP_FINAL(0x10ec, 0x525a, quirk_n1x_pcie_l1);
++DECLARE_PCI_FIXUP_FINAL(0x14c3, 0x7925, quirk_n1x_pcie_l1);
 +#endif
 +
  /*

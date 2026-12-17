@@ -121,12 +121,16 @@ let
       comment = "power_wrap: default to s2idle on MT8901 FADT LOW_POWER_S0 systems";
     };
     "0034-nvme-pci-slu-simple-suspend.patch" = {
-      enable = true;
+      enable = false;
       comment = "nvme-pci: set NVME_QUIRK_SIMPLE_SUSPEND on Surface Laptop Ultra so s2idle shuts drive down";
     };
     "0035-iommu-arm-smmu-v3-n1x-igpu-dma.patch" = {
       enable = true;
       comment = "arm-smmu-v3: force IOMMU_DOMAIN_DMA on N1x/DGX Spark iGPU (0x2E00-0x2E3F) so PASSTHROUGH default works with NVIDIA GSP + camera";
+    };
+    "0037-nvme-pci-slu-ps4-d3hot.patch" = {
+      enable = true;
+      comment = "nvme-pci: allow PCI D3hot after NVMe PS4 on Surface Laptop Ultra so PCI-PM L1.1/L1.2 engages";
     };
     "0003-surface_aggregator_registry-MSHW0733.patch" = {
       enable = !enableMt8901Platform;

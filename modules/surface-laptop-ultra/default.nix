@@ -515,7 +515,7 @@ in
           "module_blacklist=nouveau"
           "pci=hpbussize=0x20"
           "mem_sleep_default=s2idle"
-        "pcie_aspm.policy=powersave"
+          "pcie_aspm.policy=default"
           "console=tty0"
           "acpi=nospcr"
           "initramfs_async=0"
@@ -811,6 +811,19 @@ in
         for d in /sys/bus/i2c/devices/i2c-MSHW0794:00 /sys/bus/i2c/devices/i2c-MSHW0734:00 /sys/bus/platform/devices/MSHW0040:00; do
           [ -w "$d/power/wakeup" ] && echo enabled > "$d/power/wakeup"
         done
+      else
+        # Closing the lid while already asleep fires ACPI:Event (EINT 95) and
+        # wakes the SoC. Re-suspend once RT1320 DSP firmware reload settles,
+        # unless the lid was opened again in the meantime.
+        systemd-run --quiet --unit=slu-lid-resuspend --on-active=15 --timer-property=AccuracySec=1s \
+          ${pkgs.bash}/bin/bash -c '
+            for w in $(seq 15 3 120); do
+              grep -qs closed /proc/acpi/button/lid/*/state || exit 0
+              [ -z "$(journalctl -k -q --since -10s -g "rt1320|sdw:|soundwire" -o cat 2>/dev/null)" ] && break
+              sleep 3
+            done
+            grep -qs closed /proc/acpi/button/lid/*/state && systemctl suspend
+          ' || true
       fi
     '';
 

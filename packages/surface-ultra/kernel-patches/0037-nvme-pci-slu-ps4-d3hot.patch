@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kyle Petryszak <6314611+ProjectInitiative@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 13:38:00 -0600
+Subject: [PATCH] nvme-pci: allow PCI D3hot after NVMe PS4 on Surface Laptop Ultra
+
+On the Surface Laptop Ultra with Sandisk WD_BLACK SN8100 (15b7:5050),
+leaving the device in D0 (pci_save_state) prevents PCI-PM L1.1/L1.2 from
+engaging, while NVME_QUIRK_SIMPLE_SUSPEND (CC.EN=0) hangs in s2idle_enter
+with L1.1 enabled. Skip pci_save_state() in nvme_suspend() so PCI PM puts
+the device into D3hot after nvme_set_power_state(npss).
+---
+ drivers/nvme/host/pci.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/nvme/host/pci.c b/drivers/nvme/host/pci.c
+index c1c2b3a..d4e5f6a 100644
+--- a/drivers/nvme/host/pci.c
++++ b/drivers/nvme/host/pci.c
+@@ -4008,7 +4008,9 @@ static int nvme_suspend(struct device *dev)
+ 	 * device's power. If we're using protocol specific settings, we don't
+ 	 * want pci interfering.
+ 	 */
+-	pci_save_state(pdev);
++	if (!(dmi_match(DMI_SYS_VENDOR, "Microsoft Corporation") &&
++	      dmi_match(DMI_PRODUCT_NAME, "Microsoft Surface Laptop Ultra")))
++		pci_save_state(pdev);
+ 
+ 	ret = nvme_set_power_state(ctrl, ctrl->npss);
+ 	if (ret < 0)
