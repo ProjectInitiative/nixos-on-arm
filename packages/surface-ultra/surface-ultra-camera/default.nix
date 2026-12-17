@@ -74,8 +74,8 @@ stdenv.mkDerivation {
       mkdir -p $out/share/libcamera
       cp -r $src/libcamera/* $out/share/libcamera/ 2>/dev/null || true
       chmod -R u+w $out/share/libcamera
-      # Neutralize the ~9% green bias in libcamera 0.7.0's simple IPA on OV02C10
-      # (measured avg R:148.3 G:145.5 B:148.9 vs stock R:152.8 G:166.1 B:157.0).
+      # Auto-estimate black level and provide balanced indoor (3000K) and
+      # daylight (6500K) CCMs so shadows don't turn purple/magenta.
       cat > $out/share/libcamera/ipa/simple/ov02c10.yaml <<'EOF'
 # SPDX-License-Identifier: CC0-1.0
 %YAML 1.1
@@ -83,14 +83,17 @@ stdenv.mkDerivation {
 version: 1
 algorithms:
   - BlackLevel:
-      blackLevel: 4096
   - Awb:
   - Ccm:
       ccms:
+        - ct: 3000
+          ccm: [ 1.35, -0.25, -0.10,
+                -0.12,  1.22, -0.10,
+                -0.15, -0.30,  1.45 ]
         - ct: 6500
           ccm: [ 1.4206, -0.3522, -0.0684,
-                 -0.1650,  1.1480, -0.0629,
-                 -0.1794, -0.3522,  1.5316 ]
+                -0.1650,  1.2279, -0.0629,
+                -0.1794, -0.3522,  1.5316 ]
   - Adjust:
   - Agc:
 EOF
