@@ -817,12 +817,12 @@ in
         # unless the lid was opened again in the meantime.
         systemd-run --quiet --unit=slu-lid-resuspend --on-active=15 --timer-property=AccuracySec=1s \
           ${pkgs.bash}/bin/bash -c '
-            for w in $(seq 15 3 120); do
-              grep -qs closed /proc/acpi/button/lid/*/state || exit 0
-              [ -z "$(journalctl -k -q --since -10s -g "rt1320|sdw:|soundwire" -o cat 2>/dev/null)" ] && break
-              sleep 3
+            for ((w = 15; w < 120; w += 3)); do
+              ${pkgs.gnugrep}/bin/grep -qs closed /proc/acpi/button/lid/*/state || exit 0
+              [ -z "$(${config.systemd.package}/bin/journalctl -k -q --since -10s -g "rt1320|sdw:|soundwire" -o cat 2>/dev/null)" ] && break
+              ${pkgs.coreutils}/bin/sleep 3
             done
-            grep -qs closed /proc/acpi/button/lid/*/state && systemctl suspend
+            ${pkgs.gnugrep}/bin/grep -qs closed /proc/acpi/button/lid/*/state && ${config.systemd.package}/bin/systemctl suspend
           ' || true
       fi
     '';
