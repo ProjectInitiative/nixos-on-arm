@@ -66,6 +66,13 @@ let
       patch0010
       patch0011
       patch0012
+      # Surface Laptop Ultra (N1X/GB10Y) rail-gating bring-up harness.
+      # Inert unless NVreg_EnableTegraIgpuRailGating=1 is set: forces
+      # nv->supports_tegra_igpu_rg for 10de:2e03, skips the device-tree
+      # 'power-domains' requirement in nv_pci_tegra_register_power_domain()
+      # and guards nv_init_tegra_gpu_pg_mask() against a NULL of_node.
+      # Does NOT cut the GPU rail (no genpd/SSPM provider yet).
+      ./nvidia-patches/0013-n1x-rail-gating-harness.patch
     ];
 
     broken = false;

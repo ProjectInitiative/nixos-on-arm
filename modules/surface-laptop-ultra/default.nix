@@ -539,6 +539,12 @@ in
       extraModprobeConfig = ''
         options nvidia NVreg_EnableS0ixPowerManagement=1 NVreg_UseKernelSuspendNotifiers=1
         options nvidia NVreg_OpenRmEnableUnsupportedGpus=1
+        # Bring-up harness (nvidia-open patch 0013): force the Tegra iGPU
+        # rail-gating path on this ACPI platform (no DT power-domains node).
+        # Expected: /proc/driver/nvidia/gpus/*/power shows
+        # 'Tegra iGPU Rail-Gating: Enabled'. Does NOT cut the GPU rail yet
+        # (no genpd/SSPM provider). Set to 0 to revert without rebuilding.
+        options nvidia NVreg_EnableTegraIgpuRailGating=1
         softdep nvidia pre: n1x_carveout_memmap
         softdep soundwire_mtk pre: sdw_pad_drive
         softdep surface_aggregator pre: n1x_ssam_uartclk

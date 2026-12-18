@@ -1,0 +1,126 @@
+diff -ruN a/kernel-open/common/inc/nv-linux.h b/kernel-open/common/inc/nv-linux.h
+--- a/kernel-open/common/inc/nv-linux.h	2026-12-18 10:36:58.355033644 -0600
++++ b/kernel-open/common/inc/nv-linux.h	2026-12-18 10:37:09.083351940 -0600
+@@ -1691,6 +1691,7 @@
+ extern NvU32 NVreg_EnablePCIeErrorRecovery;
+ extern NvU32 NVreg_EnableResizableBar;
+ extern NvU32 NVreg_TegraGpuPgMask;
++extern NvU32 NVreg_EnableTegraIgpuRailGating;
+ extern NvU32 NVreg_EnableNonblockingOpen;
+ extern NvU32 NVreg_UseKernelSuspendNotifiers;
+ extern NvU32 NVreg_GpuInitOnProbe;
+diff -ruN a/kernel-open/nvidia/nv.c b/kernel-open/nvidia/nv.c
+--- a/kernel-open/nvidia/nv.c	2026-12-18 10:36:58.339033164 -0600
++++ b/kernel-open/nvidia/nv.c	2026-12-18 10:37:22.723747823 -0600
+@@ -6201,6 +6201,19 @@
+     {
+         if (!node)
+         {
++            /*
++             * ACPI-booted platforms have no device tree node.  In bring-up
++             * harness mode (NVreg_EnableTegraIgpuRailGating=1) proceed without
++             * attaching a power domain: dev->pm_domain stays NULL, so
++             * dev_pm_genpd_suspend()/resume() are no-ops and the rail is NOT
++             * actually gated.  This only exercises the rest of the path.
++             */
++            if (NVreg_EnableTegraIgpuRailGating)
++            {
++                nv_printf(NV_DBG_INFO,
++                    "NVRM: no dt node; continuing without a power domain (harness mode)\n");
++                return NV_TRUE;
++            }
+             nv_printf(NV_DBG_WARNINGS, "NVRM: No dt node associated with this device\n");
+             return NV_FALSE;
+         }
+diff -ruN a/kernel-open/nvidia/nv-pci.c b/kernel-open/nvidia/nv-pci.c
+--- a/kernel-open/nvidia/nv-pci.c	2026-12-18 10:36:58.331032925 -0600
++++ b/kernel-open/nvidia/nv-pci.c	2026-12-18 10:37:22.719747708 -0600
+@@ -880,6 +880,18 @@
+         return;
+     }
+ 
++    /*
++     * ACPI-booted platforms (e.g. Surface Laptop Ultra / GB10Y) have no
++     * device-tree node, so there is no 'nvidia,fuse-overrides' property to
++     * read.  Bail out before of_property_read_u32() dereferences a NULL node.
++     */
++    if (np == NULL)
++    {
++        nv_printf(NV_DBG_INFO,
++            "NVRM: no device tree node; skipping Tegra GPU pg-mask setup\n");
++        return;
++    }
++
+     nv->tegra_pci_igpu_pg_mask = NV_TEGRA_PCI_IGPU_PG_MASK_DEFAULT;
+ 
+     of_property_read_u32(np, "nvidia,fuse-overrides", &gpu_pg_mask);
+@@ -1218,6 +1230,25 @@
+         goto err_zero_dev;
+     }
+ 
++#if defined(NV_PM_RUNTIME_AVAILABLE) && defined(NV_PM_DOMAIN_AVAILABLE)
++    /*
++     * Surface Laptop Ultra (N1X / GB10Y, 10de:2e03) is ACPI-booted: there is
++     * no device-tree node and no 'power-domains' property.  The RM only sets
++     * supports_tegra_igpu_rg from the GC6/GCOff capability report, which
++     * GB10Y reports as unsupported, so the Tegra iGPU rail-gating path never
++     * engages.  Force it on (opt-in) so nv_pci_tegra_pm_init() runs.
++     * Must happen before rm_init_tegra_dynamic_power_management() below,
++     * which reads the flag.
++     */
++    if (NVreg_EnableTegraIgpuRailGating &&
++        nv->pci_info.vendor_id == 0x10de && nv->pci_info.device_id == 0x2e03)
++    {
++        nv_printf(NV_DBG_INFO,
++            "NVRM: forcing supports_tegra_igpu_rg for GB10Y (10de:2e03)\n");
++        nv->supports_tegra_igpu_rg = NV_TRUE;
++    }
++#endif
++
+     if (!nv->is_tegra_pci_igpu &&
+         !pci_devid_is_self_hosted(pci_dev->device) &&
+         !nv_pci_validate_bars(pci_dev, /* only_bar0 = */ NV_FALSE))
+diff -ruN a/kernel-open/nvidia/nv-reg.h b/kernel-open/nvidia/nv-reg.h
+--- a/kernel-open/nvidia/nv-reg.h	2026-12-18 10:36:58.343033285 -0600
++++ b/kernel-open/nvidia/nv-reg.h	2026-12-18 10:37:09.083351940 -0600
+@@ -712,6 +712,24 @@
+     NV_REG_STRING(__NV_TEGRA_GPU_PG_MASK)
+ 
+ /*
++ * Option: EnableTegraIgpuRailGating
++ *
++ * Force the Tegra PCI iGPU rail-gating path on ACPI platforms that have no
++ * device-tree node / 'power-domains' property (e.g. Surface Laptop Ultra,
++ * GB10Y, 10de:2e03).  When enabled, nv->supports_tegra_igpu_rg is forced on
++ * for 0x2e03 and nv_pci_tegra_register_power_domain() skips the device-tree
++ * requirement, so nv_pci_tegra_pm_init() can succeed without a DT power
++ * domain.  This is a bring-up harness only: it does NOT cut the GPU rail
++ * unless a real genpd/SSPM provider is present.
++ *
++ * 0 = off (default)
++ * 1 = enable the ACPI/no-DT rail-gating harness
++ */
++#define __NV_ENABLE_TEGRA_IGPU_RAIL_GATING EnableTegraIgpuRailGating
++#define NV_REG_ENABLE_TEGRA_IGPU_RAIL_GATING \
++    NV_REG_STRING(__NV_ENABLE_TEGRA_IGPU_RAIL_GATING)
++
++/*
+  * Option: RegisterPCIDriver
+  *
+  * Description:
+@@ -1091,6 +1109,7 @@
+ NV_DEFINE_REG_ENTRY_GLOBAL(__NV_ENABLE_RESIZABLE_BAR, 0);
+ NV_DEFINE_REG_ENTRY_GLOBAL(__NV_ENABLE_DBG_BREAKPOINT, 0);
+ NV_DEFINE_REG_ENTRY_GLOBAL(__NV_TEGRA_GPU_PG_MASK, ~0);
++NV_DEFINE_REG_ENTRY_GLOBAL(__NV_ENABLE_TEGRA_IGPU_RAIL_GATING, 0);
+ NV_DEFINE_REG_ENTRY_GLOBAL(__NV_ENABLE_NONBLOCKING_OPEN, 1);
+ NV_DEFINE_REG_ENTRY_GLOBAL(__NV_EXCLUDE_ALL_GPUS, NV_EXCLUDE_ALL_GPUS_DEFAULT);
+ NV_DEFINE_REG_ENTRY_GLOBAL(__NV_GPU_INIT_ON_PROBE, NV_GPU_INIT_ON_PROBE_DEFAULT);
+@@ -1149,6 +1168,7 @@
+     NV_DEFINE_PARAMS_TABLE_ENTRY(__NV_DYNAMIC_POWER_MANAGEMENT),
+     NV_DEFINE_PARAMS_TABLE_ENTRY(__NV_DYNAMIC_POWER_MANAGEMENT_VIDEO_MEMORY_THRESHOLD),
+     NV_DEFINE_PARAMS_TABLE_ENTRY(__NV_TEGRA_GPU_PG_MASK),
++    NV_DEFINE_PARAMS_TABLE_ENTRY(__NV_ENABLE_TEGRA_IGPU_RAIL_GATING),
+     NV_DEFINE_PARAMS_TABLE_ENTRY(__NV_REGISTER_PCI_DRIVER),
+     NV_DEFINE_PARAMS_TABLE_ENTRY(__NV_ENABLE_PCIE_ERROR_RECOVERY),
+     NV_DEFINE_PARAMS_TABLE_ENTRY(__NV_ENABLE_PCIE_RELAXED_ORDERING_MODE),
