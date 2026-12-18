@@ -1,6 +1,6 @@
 diff -ruN a/kernel-open/common/inc/nv-linux.h b/kernel-open/common/inc/nv-linux.h
---- a/kernel-open/common/inc/nv-linux.h	2026-12-18 10:36:58.355033644 -0600
-+++ b/kernel-open/common/inc/nv-linux.h	2026-12-18 10:37:09.083351940 -0600
+--- a/kernel-open/common/inc/nv-linux.h	2026-12-18 13:43:21.838286827 -0600
++++ b/kernel-open/common/inc/nv-linux.h	2026-12-18 13:43:21.862286915 -0600
 @@ -1691,6 +1691,7 @@
  extern NvU32 NVreg_EnablePCIeErrorRecovery;
  extern NvU32 NVreg_EnableResizableBar;
@@ -10,8 +10,8 @@ diff -ruN a/kernel-open/common/inc/nv-linux.h b/kernel-open/common/inc/nv-linux.
  extern NvU32 NVreg_UseKernelSuspendNotifiers;
  extern NvU32 NVreg_GpuInitOnProbe;
 diff -ruN a/kernel-open/nvidia/nv.c b/kernel-open/nvidia/nv.c
---- a/kernel-open/nvidia/nv.c	2026-12-18 10:36:58.339033164 -0600
-+++ b/kernel-open/nvidia/nv.c	2026-12-18 10:37:22.723747823 -0600
+--- a/kernel-open/nvidia/nv.c	2026-12-18 13:43:21.826286783 -0600
++++ b/kernel-open/nvidia/nv.c	2026-12-18 13:43:32.898329939 -0600
 @@ -6201,6 +6201,19 @@
      {
          if (!node)
@@ -32,9 +32,59 @@ diff -ruN a/kernel-open/nvidia/nv.c b/kernel-open/nvidia/nv.c
              nv_printf(NV_DBG_WARNINGS, "NVRM: No dt node associated with this device\n");
              return NV_FALSE;
          }
+@@ -6245,11 +6258,26 @@
+     while (bus->parent)
+         bus = bus->parent;
+ 
+-    bridge = to_pci_host_bridge(bus->bridge);
+-    ctrl = bridge->dev.parent;
++    bridge = (bus->bridge != NULL) ? to_pci_host_bridge(bus->bridge) : NULL;
++    ctrl = (bridge != NULL) ? bridge->dev.parent : NULL;
+ 
+-    nv_printf(NV_DBG_INFO, "NVRM: Enable runtime PM for PCIe Controller\n");
+-    pm_runtime_enable(ctrl);
++    /*
++     * ACPI-booted platforms (e.g. Surface Laptop Ultra) expose a PCI host
++     * bridge with no parent device, so there is no controller device to
++     * enable runtime PM on.  pm_runtime_enable(NULL) faults in
++     * _raw_spin_lock_irqsave() on dev->power.lock.  Skip it there; the
++     * GPU-side autosuspend setup below still applies.
++     */
++    if (ctrl != NULL)
++    {
++        nv_printf(NV_DBG_INFO, "NVRM: Enable runtime PM for PCIe Controller\n");
++        pm_runtime_enable(ctrl);
++    }
++    else
++    {
++        nv_printf(NV_DBG_INFO,
++            "NVRM: no PCIe controller device; skipping pm_runtime_enable\n");
++    }
+ 
+     // Use autosuspend for GPU with idleness threshold 500 ms
+     pm_runtime_set_autosuspend_delay(&pci_dev->dev, 500);
+@@ -6288,11 +6316,14 @@
+     while (bus->parent)
+         bus = bus->parent;
+ 
+-    bridge = to_pci_host_bridge(bus->bridge);
+-    ctrl = bridge->dev.parent;
++    bridge = (bus->bridge != NULL) ? to_pci_host_bridge(bus->bridge) : NULL;
++    ctrl = (bridge != NULL) ? bridge->dev.parent : NULL;
+ 
+-    nv_printf(NV_DBG_INFO, "NVRM: Disable runtime PM for PCIe Controller\n");
+-    pm_runtime_disable(ctrl);
++    if (ctrl != NULL)
++    {
++        nv_printf(NV_DBG_INFO, "NVRM: Disable runtime PM for PCIe Controller\n");
++        pm_runtime_disable(ctrl);
++    }
+ 
+     nv_pci_tegra_register_power_domain(nv, NV_FALSE);
+ #endif
 diff -ruN a/kernel-open/nvidia/nv-pci.c b/kernel-open/nvidia/nv-pci.c
---- a/kernel-open/nvidia/nv-pci.c	2026-12-18 10:36:58.331032925 -0600
-+++ b/kernel-open/nvidia/nv-pci.c	2026-12-18 10:37:22.719747708 -0600
+--- a/kernel-open/nvidia/nv-pci.c	2026-12-18 13:43:21.822286768 -0600
++++ b/kernel-open/nvidia/nv-pci.c	2026-12-18 13:43:21.866286930 -0600
 @@ -880,6 +880,18 @@
          return;
      }
@@ -81,8 +131,8 @@ diff -ruN a/kernel-open/nvidia/nv-pci.c b/kernel-open/nvidia/nv-pci.c
          !pci_devid_is_self_hosted(pci_dev->device) &&
          !nv_pci_validate_bars(pci_dev, /* only_bar0 = */ NV_FALSE))
 diff -ruN a/kernel-open/nvidia/nv-reg.h b/kernel-open/nvidia/nv-reg.h
---- a/kernel-open/nvidia/nv-reg.h	2026-12-18 10:36:58.343033285 -0600
-+++ b/kernel-open/nvidia/nv-reg.h	2026-12-18 10:37:09.083351940 -0600
+--- a/kernel-open/nvidia/nv-reg.h	2026-12-18 13:43:21.830286798 -0600
++++ b/kernel-open/nvidia/nv-reg.h	2026-12-18 13:43:21.870286944 -0600
 @@ -712,6 +712,24 @@
      NV_REG_STRING(__NV_TEGRA_GPU_PG_MASK)
  
