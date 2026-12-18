@@ -544,7 +544,14 @@ in
         # Expected: /proc/driver/nvidia/gpus/*/power shows
         # 'Tegra iGPU Rail-Gating: Enabled'. Does NOT cut the GPU rail yet
         # (no genpd/SSPM provider). Set to 0 to revert without rebuilding.
-        options nvidia NVreg_EnableTegraIgpuRailGating=1
+        #
+        # 2026-12-18: FORCED OFF — gen 97+ booted with =1 Oops the kernel at
+        # nv_pci_tegra_pm_init() (NULL platform_device -> pm_runtime_enable()
+        # derefs 0xec), leaving a CPU with IRQs disabled; module loading then
+        # hangs and /boot fails to mount ('FAT-fs: IO charset iso8859-1 not
+        # found'). See dotfiles docs/surface-ultra-gpu-rail-findings.md §8.
+        # Re-enable only after nv_pci_tegra_pm_init() guards a NULL plat_dev.
+        options nvidia NVreg_EnableTegraIgpuRailGating=0
         softdep nvidia pre: n1x_carveout_memmap
         softdep soundwire_mtk pre: sdw_pad_drive
         softdep surface_aggregator pre: n1x_ssam_uartclk
