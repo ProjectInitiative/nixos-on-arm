@@ -11,8 +11,44 @@ diff -ruN a/kernel-open/common/inc/nv-linux.h b/kernel-open/common/inc/nv-linux.
  extern NvU32 NVreg_GpuInitOnProbe;
 diff -ruN a/kernel-open/nvidia/nv.c b/kernel-open/nvidia/nv.c
 --- a/kernel-open/nvidia/nv.c	2026-12-18 13:43:21.826286783 -0600
-+++ b/kernel-open/nvidia/nv.c	2026-12-18 13:43:32.898329939 -0600
-@@ -6201,6 +6201,19 @@
++++ b/kernel-open/nvidia/nv.c	2026-12-18 15:35:31.274201530 -0600
+@@ -4930,17 +4930,30 @@
+         while (bus->parent)
+             bus = bus->parent;
+ 
+-        bridge = to_pci_host_bridge(bus->bridge);
+-        ctrl = bridge->dev.parent;
++        bridge = (bus->bridge != NULL) ? to_pci_host_bridge(bus->bridge) : NULL;
++        ctrl = (bridge != NULL) ? bridge->dev.parent : NULL;
+ 
+         /*
+          * Attach GPU power domain back, this driver cannot directly use
+          * dev_pm_domain_set to recover the pm_domain because kernel warning
+          * will be triggered if the caller driver is already bounded.
++         *
++         * ACPI-booted platforms (e.g. Surface Laptop Ultra) have a PCI host
++         * bridge with no parent device: ctrl is NULL and dereferencing
++         * ctrl->pm_domain Oopses the kernel on resume (the machine never
++         * wakes).  Only restore the domain when there is a controller.
+          */
+-        nv_printf(NV_DBG_INFO,
+-            "NVRM: restore GPU pm_domain after suspend\n");
+-        dev->pm_domain = ctrl->pm_domain;
++        if (ctrl != NULL)
++        {
++            nv_printf(NV_DBG_INFO,
++                "NVRM: restore GPU pm_domain after suspend\n");
++            dev->pm_domain = ctrl->pm_domain;
++        }
++        else
++        {
++            nv_printf(NV_DBG_INFO,
++                "NVRM: no PCIe controller device; skipping pm_domain restore\n");
++        }
+ 
+         dev_pm_genpd_resume(dev);
+ 
+@@ -6201,6 +6214,19 @@
      {
          if (!node)
          {
@@ -32,7 +68,7 @@ diff -ruN a/kernel-open/nvidia/nv.c b/kernel-open/nvidia/nv.c
              nv_printf(NV_DBG_WARNINGS, "NVRM: No dt node associated with this device\n");
              return NV_FALSE;
          }
-@@ -6245,11 +6258,26 @@
+@@ -6245,11 +6271,26 @@
      while (bus->parent)
          bus = bus->parent;
  
@@ -63,7 +99,7 @@ diff -ruN a/kernel-open/nvidia/nv.c b/kernel-open/nvidia/nv.c
  
      // Use autosuspend for GPU with idleness threshold 500 ms
      pm_runtime_set_autosuspend_delay(&pci_dev->dev, 500);
-@@ -6288,11 +6316,14 @@
+@@ -6288,11 +6329,14 @@
      while (bus->parent)
          bus = bus->parent;
  
