@@ -1,0 +1,31 @@
+diff -ruN a/kernel-open/nvidia/nv.c b/kernel-open/nvidia/nv.c
+--- a/kernel-open/nvidia/nv.c	2026-12-18 23:18:04.530127173 -0600
++++ b/kernel-open/nvidia/nv.c	2026-12-18 23:18:04.566127161 -0600
+@@ -4876,6 +4876,27 @@
+ 
+     nv->flags |= NV_FLAG_SUSPENDED;
+ 
++    /*
++     * Surface Laptop Ultra bring-up: s2idle (freeze) does not move PCI
++     * devices to D3hot by itself, and the GPU otherwise stays in D0 for the
++     * whole suspend-to-idle (the PCI core's freeze_noirq only saves state).
++     * Windows puts the GPU into D3 during Modern Standby; mirror that here
++     * so the GPU's PCI power management engages while asleep.  The PCI core
++     * brings the device back to D0 in pci_pm_thaw_noirq() (and restores the
++     * config space) before the driver's resume path runs.
++     */
++    if ((status == NV_OK) && (pci_dev != NULL) && !is_procfs_suspend &&
++        nv->is_tegra_pci_igpu_rg_enabled &&
++        (pm_action != NV_PM_ACTION_RESUME))
++    {
++        int d3_err = pci_set_power_state(pci_dev, PCI_D3hot);
++        if (d3_err != 0)
++        {
++            nv_printf(NV_DBG_ERRORS,
++                "NVRM: failed to put GPU into D3hot on suspend: %d\n", d3_err);
++        }
++    }
++
+ pci_pm:
+     /*
+      * Check if PCI power state should be D0 during system suspend. The PCI PM

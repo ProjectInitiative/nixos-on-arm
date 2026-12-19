@@ -85,6 +85,8 @@ let
     inherit sources kernel kernelModuleMakeFlags;
   };
 
+  n1x-scpsys-dbg = callPackage ./n1x-scpsys-dbg { inherit kernel kernelModuleMakeFlags; };
+
   n1x-thermal-ssdt = callPackage ./n1x-thermal-ssdt { inherit sources; };
 
   surface-ultra-backlight = callPackage ./surface-ultra-backlight { inherit sources; };
@@ -113,6 +115,7 @@ in
     n1x-sapd-lps0
     n1x-wake-timer
     n1x-thermal-ssdt
+    n1x-scpsys-dbg
     surface-ultra-backlight
     nvidia-n1x
     kernelPatches

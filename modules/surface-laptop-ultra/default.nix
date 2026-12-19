@@ -467,6 +467,8 @@ in
         [
           slu.n1x-carveout
           slu.n1x-sdw-pads
+          # Debug-only (not auto-loaded): SCPSYS/SPM register window via debugfs
+          slu.n1x-scpsys-dbg
         ]
         ++ optional cfg.useSsamHelperModules slu.surface-ultra-ssam-helper
         ++ optional cfg.enableCamera slu.surface-ultra-camera
