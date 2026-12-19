@@ -107,6 +107,13 @@ stdenvNoCC.mkDerivation {
       substituteInPlace $out/bin/$f \
         --replace-fail "#!/usr/bin/python3" "#!${python3}/bin/python3"
     done
+    # Always send an explicit 0xD5 output report on physical backlight key
+    # events and at startup: the keyboard firmware can update feature register
+    # 0xD6 while leaving the physical LED driver dark until [0xD5, level] is
+    # written explicitly.
+    substituteInPlace $out/bin/surface-kbd-backlight \
+      --replace-fail "if levels[idx] == hw_get():" "if False:" \
+      --replace-fail "sync_sysfs(to_index(hw_get()))" "init_idx = to_index(hw_get()); hw_set(levels[init_idx]); global_state[\"last_write\"] = time.monotonic(); sync_sysfs(init_idx)"
   '';
 
   meta = with lib; {
