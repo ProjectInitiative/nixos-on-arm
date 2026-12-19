@@ -1,0 +1,125 @@
+diff -ruN a/src/nvidia/arch/nvalloc/unix/src/dynamic-power.c b/src/nvidia/arch/nvalloc/unix/src/dynamic-power.c
+--- a/src/nvidia/arch/nvalloc/unix/src/dynamic-power.c	2026-12-18 22:33:52.301633400 -0600
++++ b/src/nvidia/arch/nvalloc/unix/src/dynamic-power.c	2026-12-18 22:34:04.613521624 -0600
+@@ -279,6 +279,30 @@
+ }
+ 
+ /*!
++ * @brief RTD3 rail-gating support, with the Surface Laptop Ultra bring-up override.
++ *
++ * The chip-HAL only sets PDB_PROP_GPU_RTD3_RG_SUPPORTED for GB10B/GB10C
++ * (arch 0x1A impl 0xB/0xC).  When the open kernel module forced
++ * nv->supports_tegra_igpu_rg (NVreg_EnableTegraIgpuRailGating=1) also treat
++ * rail-gating as supported, so RmCheckRtd3GcxSupport() passes and the RG
++ * standby path can be evaluated on this platform.
++ */
++static NvBool nv_rtd3_rg_supported
++(
++    OBJGPU *pGpu
++)
++{
++    nv_state_t *nv = NV_GET_NV_STATE(pGpu);
++
++    if (pGpu->getProperty(pGpu, PDB_PROP_GPU_RTD3_RG_SUPPORTED))
++    {
++        return NV_TRUE;
++    }
++
++    return (nv != NULL) && (nv->supports_tegra_igpu_rg != 0);
++}
++
++/*!
+  * @brief: Check if the GPU hardware appears to be idle.
+  *
+  * Assumes the GPU lock is held.
+@@ -302,7 +326,7 @@
+      */
+     if ((!pGpu->getProperty(pGpu, PDB_PROP_GPU_RTD3_GC6_SUPPORTED) ||
+          !nvp->gc6_upstream_port_configured) &&
+-        (!pGpu->getProperty(pGpu, PDB_PROP_GPU_RTD3_RG_SUPPORTED)))
++        (!nv_rtd3_rg_supported(pGpu)))
+     {
+         NvU64          usedFbSize     = 0;
+         MemoryManager *pMemoryManager = GPU_GET_MEMORY_MANAGER(pGpu);
+@@ -1921,7 +1945,7 @@
+ 
+         scheduleEventParams.pEvent = nvp->dynamic_power.idle_precondition_check_event;
+         scheduleEventParams.bUseTimeAbs = NV_FALSE;
+-        if (pGpu->getProperty(pGpu, PDB_PROP_GPU_RTD3_RG_SUPPORTED))
++        if (nv_rtd3_rg_supported(pGpu))
+         {
+             /*
+              * iGPU which supports Rail-Gating may want shorter idleness
+@@ -2000,7 +2024,7 @@
+ 
+         scheduleEventParams.pEvent = nvp->dynamic_power.indicate_idle_event;
+         scheduleEventParams.bUseTimeAbs = NV_FALSE;
+-        if (pGpu->getProperty(pGpu, PDB_PROP_GPU_RTD3_RG_SUPPORTED))
++        if (nv_rtd3_rg_supported(pGpu))
+         {
+             /*
+              * iGPU which supports Rail-Gating may want shorter idleness
+@@ -2077,6 +2101,20 @@
+     RM_API    *pRmApi = rmapiGetInterface(RMAPI_GPU_LOCK_INTERNAL);
+     NV_STATUS  status;
+     NV0080_CTRL_GPU_GET_VIRTUALIZATION_MODE_PARAMS virtModeParams = { 0 };
++
++    nv_printf(NV_DBG_ERRORS,
++        "NVRM: RmCheckRtd3GcxSupport: boot42=0x%08x (arch=0x%x impl=0x%x) "
++        "UNIX_DYN=%d GC6=%d GCOFF=%d LEGACY_GCOFF=%d RG=%d RG_eff=%d pr3=%d "
++        "supports_tegra_igpu_rg=%d\n",
++        nvp->pmc_boot_42, (nvp->pmc_boot_42 >> 24) & 0x3f, (nvp->pmc_boot_42 >> 20) & 0xf,
++        pGpu->getProperty(pGpu, PDB_PROP_GPU_UNIX_DYNAMIC_POWER_SUPPORTED),
++        pGpu->getProperty(pGpu, PDB_PROP_GPU_RTD3_GC6_SUPPORTED),
++        pGpu->getProperty(pGpu, PDB_PROP_GPU_RTD3_GCOFF_SUPPORTED),
++        pGpu->getProperty(pGpu, PDB_PROP_GPU_LEGACY_GCOFF_SUPPORTED),
++        pGpu->getProperty(pGpu, PDB_PROP_GPU_RTD3_RG_SUPPORTED),
++        nv_rtd3_rg_supported(pGpu),
++        nvp->pr3_acpi_method_present,
++        pNv->supports_tegra_igpu_rg);
+     if (!pGpu->getProperty(pGpu, PDB_PROP_GPU_UNIX_DYNAMIC_POWER_SUPPORTED))
+     {
+         NV_PRINTF(LEVEL_NOTICE, "RTD3 is not supported for this arch\n");
+@@ -2089,13 +2127,13 @@
+ 
+     if (!(*bGC6Support) &&
+         !(*bGCOFFSupport) &&
+-        !(pGpu->getProperty(pGpu, PDB_PROP_GPU_RTD3_RG_SUPPORTED)))
++        !(nv_rtd3_rg_supported(pGpu)))
+     {
+         NV_PRINTF(LEVEL_NOTICE,
+                   "Disabling RTD3. [GC6 support=%d GCOFF support=%d RG support=%d]\n",
+                   *bGC6Support,
+                   *bGCOFFSupport,
+-                  pGpu->getProperty(pGpu, PDB_PROP_GPU_RTD3_RG_SUPPORTED));
++                  nv_rtd3_rg_supported(pGpu));
+         return NV_FALSE;
+     }
+ 
+@@ -2119,7 +2157,7 @@
+     }
+ 
+     if (!nvp->pr3_acpi_method_present &&
+-        !(pGpu->getProperty(pGpu, PDB_PROP_GPU_RTD3_RG_SUPPORTED)))
++        !(nv_rtd3_rg_supported(pGpu)))
+     {
+         NV_PRINTF(LEVEL_NOTICE, "RTD3 ACPI support is not available.\n");
+         return NV_FALSE;
+@@ -2482,7 +2520,7 @@
+             bCanUseGc6 = bIsDynamicPM ? NV_TRUE : nv_s2idle_pm_configured();
+         }
+ 
+-        if (pGpu->getProperty(pGpu, PDB_PROP_GPU_RTD3_RG_SUPPORTED))
++        if (nv_rtd3_rg_supported(pGpu))
+         {
+             pGpu->setProperty(pGpu, PDB_PROP_GPU_RG_STATE_ENTERING, NV_TRUE);
+             status = RmPowerManagement(pGpu, NV_PM_ACTION_STANDBY);
+@@ -2821,7 +2859,7 @@
+     if (!bEnter &&
+         !threadState.bValid &&
+         (threadState.threadId == 0) &&
+-        pGpu->getProperty(pGpu, PDB_PROP_GPU_RTD3_RG_SUPPORTED))
++        nv_rtd3_rg_supported(pGpu))
+     {
+         /*
+          * If the thread node is already present in the database,

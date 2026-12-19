@@ -73,6 +73,12 @@ let
       # and guards nv_init_tegra_gpu_pg_mask() against a NULL of_node.
       # Does NOT cut the GPU rail (no genpd/SSPM provider yet).
       ./nvidia-patches/0013-n1x-rail-gating-harness.patch
+      # RTD3 rail-gating gate: the chip-HAL only sets
+      # PDB_PROP_GPU_RTD3_RG_SUPPORTED for GB10B/GB10C; treat the forced
+      # nv->supports_tegra_igpu_rg as RG support too so RmCheckRtd3GcxSupport()
+      # passes and the RG standby path can be evaluated.  Also adds a dmesg
+      # diagnostic line (boot42 arch/impl + the RTD3 properties).
+      ./nvidia-patches/0014-rtd3-rg-gate.patch
     ];
 
     broken = false;
