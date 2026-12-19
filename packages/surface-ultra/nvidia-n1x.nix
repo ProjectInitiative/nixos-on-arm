@@ -79,11 +79,6 @@ let
       # passes and the RG standby path can be evaluated.  Also adds a dmesg
       # diagnostic line (boot42 arch/impl + the RTD3 properties).
       ./nvidia-patches/0014-rtd3-rg-gate.patch
-      # D3hot on suspend: s2idle (freeze) does not put PCI devices into
-      # D3hot, so the GPU stayed in D0 for the whole suspend-to-idle (Windows
-      # Modern Standby has it in D3).  Put it in D3hot after the RM suspend
-      # when the rail-gating harness is on; the PCI core restores D0/config.
-      ./nvidia-patches/0015-d3hot-on-suspend.patch
     ];
 
     broken = false;
