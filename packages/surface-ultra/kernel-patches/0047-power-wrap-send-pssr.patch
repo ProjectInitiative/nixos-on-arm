@@ -17,7 +17,7 @@ power_wrap_drv.send_pssr=0 to disable).
 diff --git a/drivers/soc/mediatek/power_wrap/power_wrap.c b/drivers/soc/mediatek/power_wrap/power_wrap.c
 --- a/drivers/soc/mediatek/power_wrap/power_wrap.c
 +++ b/drivers/soc/mediatek/power_wrap/power_wrap.c
-@@ -163,4 +163,8 @@ static bool usb4_release = true;
+@@ -163,5 +163,9 @@ static bool usb4_release = true;
  static bool usb4_release_set;
  
 +static bool send_pssr = true;
@@ -27,7 +27,7 @@ diff --git a/drivers/soc/mediatek/power_wrap/power_wrap.c b/drivers/soc/mediatek
  static int usb4_release_param_set(const char *val,
  				  const struct kernel_param *kp)
  {
-@@ -660,6 +664,46 @@ static void pwrap_write_bestperf_flag(struct device *dev)
+@@ -660,6 +664,47 @@ static void pwrap_write_bestperf_flag(struct device *dev)
  	iounmap(vaddr);
  }
  
@@ -75,7 +75,7 @@ diff --git a/drivers/soc/mediatek/power_wrap/power_wrap.c b/drivers/soc/mediatek
  /**
   * pwrap_usb4_arm_release() - Arm the one-shot USB4 release for the next probe
   *
-@@ -960,6 +1004,9 @@ static int mtk_pwrap_probe(struct platform_device *pdev)
+@@ -960,6 +1005,9 @@ static int mtk_pwrap_probe(struct platform_device *pdev)
  		dev_info(dev, "platform id 0x%llx is not MT8901, BestPerf not requested\n",
  			 priv->plid);
  
