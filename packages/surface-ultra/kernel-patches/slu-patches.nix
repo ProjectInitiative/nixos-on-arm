@@ -168,6 +168,10 @@ let
       enable = false;
       comment = "thunderbolt-platform: keep N1x tunnel Root Ports awake for PCIe tunnels (omarchy 1105) — requires newer nhi_platform.c (1080/1081/1085)";
     };
+    "0047-power-wrap-send-pssr.patch" = {
+      enable = enableMt8901Platform;
+      comment = "power_wrap: evaluate PEPD.PSSR and send its 6-word SCMI init message (matches nvpep.sys)";
+    };
     "0003-surface_aggregator_registry-MSHW0733.patch" = {
       enable = !enableMt8901Platform;
       comment = "SSAM platform hub entry for Surface Laptop Ultra (battery + AC); disabled until the NVDA0240 transport is integrated";

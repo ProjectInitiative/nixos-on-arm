@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kyle Petryszak <6314611+ProjectInitiative@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 16:55:00 -0600
+Subject: [PATCH] soc: mediatek: power_wrap: evaluate PEPD.PSSR and send SCMI init message
+
+Windows nvpep.sys evaluates \_SB_.PEPD.PSSR() once at device start
+(EvtDeviceSelfManagedIoInit) and sends the returned 6 dwords via
+DMF_Scmi_Tinysys_Common_Set (on Surface Laptop Ultra: {0x0D, 0x29, 0, 0, 0, 0}).
+Linux mtk_pwrap never sends this message.
+
+Add pwrap_send_pssr() gated by module_param send_pssr (default true; pass
+power_wrap_drv.send_pssr=0 to disable).
+---
+ drivers/soc/mediatek/power_wrap/power_wrap.c | 47 ++++++++++++++++++++
+ 1 file changed, 47 insertions(+)
+
+diff --git a/drivers/soc/mediatek/power_wrap/power_wrap.c b/drivers/soc/mediatek/power_wrap/power_wrap.c
+--- a/drivers/soc/mediatek/power_wrap/power_wrap.c
++++ b/drivers/soc/mediatek/power_wrap/power_wrap.c
+@@ -163,4 +163,8 @@ static bool usb4_release = true;
+ static bool usb4_release_set;
+ 
++static bool send_pssr = true;
++module_param(send_pssr, bool, 0444);
++MODULE_PARM_DESC(send_pssr, "Evaluate PEPD.PSSR and send its 6-word SCMI init message (default: true)");
++
+ static int usb4_release_param_set(const char *val,
+ 				  const struct kernel_param *kp)
+ {
+@@ -660,6 +664,46 @@ static void pwrap_write_bestperf_flag(struct device *dev)
+ 	iounmap(vaddr);
+ }
+ 
++static void pwrap_send_pssr(struct device *dev)
++{
++	struct acpi_buffer out = { ACPI_ALLOCATE_BUFFER, NULL };
++	union acpi_object *obj;
++	acpi_status status;
++	u32 vals[6];
++	int i, ret;
++
++	if (!send_pssr)
++		return;
++
++	status = acpi_evaluate_object(ACPI_HANDLE(dev), "PSSR", NULL, &out);
++	if (ACPI_FAILURE(status) || !out.pointer) {
++		dev_info(dev, "PSSR: not available (%s)\n",
++			 acpi_format_exception(status));
++		return;
++	}
++
++	obj = out.pointer;
++	if (obj->type != ACPI_TYPE_PACKAGE || obj->package.count < 6) {
++		dev_warn(dev, "PSSR: unexpected ACPI object (type=%u count=%u)\n",
++			 obj->type, obj->type == ACPI_TYPE_PACKAGE ? obj->package.count : 0);
++		goto out_free;
++	}
++
++	for (i = 0; i < 6; i++) {
++		if (obj->package.elements[i].type != ACPI_TYPE_INTEGER) {
++			dev_warn(dev, "PSSR: element %d is not an integer\n", i);
++			goto out_free;
++		}
++		vals[i] = (u32)obj->package.elements[i].integer.value;
++	}
++
++	ret = sspm_ci_set(vals[0], vals[1], vals[2], vals[3], vals[4], vals[5]);
++	dev_info(dev, "PSSR: sspm_ci_set(0x%x, 0x%x, 0x%x, 0x%x, 0x%x, 0x%x) -> %d\n",
++		 vals[0], vals[1], vals[2], vals[3], vals[4], vals[5], ret);
++
++out_free:
++	kfree(out.pointer);
++}
++
+ /**
+  * pwrap_usb4_arm_release() - Arm the one-shot USB4 release for the next probe
+  *
+@@ -960,6 +1004,9 @@ static int mtk_pwrap_probe(struct platform_device *pdev)
+ 		dev_info(dev, "platform id 0x%llx is not MT8901, BestPerf not requested\n",
+ 			 priv->plid);
+ 
++	if (priv->plid == PWRAP_PLID_MT8901)
++		pwrap_send_pssr(dev);
++
+ 	/*
+ 	 * The sysfs nodes are debug/test hooks. Their creation must not fail
+ 	 * probe or disable the driver, so log a warning and continue if the
