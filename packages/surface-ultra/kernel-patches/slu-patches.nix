@@ -136,6 +136,38 @@ let
       enable = true;
       comment = "mtk-eint: silently flip LID0 (EINT 95) polarity on lid-close in s2idle without waking userspace";
     };
+    "0039-usb-xhci-mtk-v2-acpi-pm.patch" = {
+      enable = enableMt8901Platform;
+      comment = "usb: xhci-mtk-v2: add ACPI power management support via Power Wrap (omarchy 1092)";
+    };
+    "0040-usb-xhci-delay-before-crs-mtk-v2.patch" = {
+      enable = enableMt8901Platform;
+      comment = "usb: xhci: add XHCI_DELAY_BEFORE_CRS quirk for MediaTek v2 (omarchy 1093)";
+    };
+    "0041-spi-mt65xx-acpi-pm.patch" = {
+      enable = enableMt8901Platform;
+      comment = "spi: mt65xx: enable ACPI and Power Wrap runtime/system PM (omarchy 1094)";
+    };
+    "0042-i2c-mt65xx-suspend-resume.patch" = {
+      enable = enableMt8901Platform;
+      comment = "i2c: mt65xx: enable Power Wrap suspend and resume (omarchy 1095)";
+    };
+    "0043-pinctrl-mt8901-sync-wake-eint-mask.patch" = {
+      enable = false;
+      comment = "pinctrl: mt8901: sync wake EINT event mask (omarchy 1096) — conflicts with local 0020/0038 mtk-eint.c patches";
+    };
+    "0044-usb-xhci-plat-fw-managed-without-sspm.patch" = {
+      enable = enableMt8901Platform;
+      comment = "usb: xhci-plat: use firmware-managed USB without SSPM (omarchy 1097)";
+    };
+    "0045-soc-mediatek-gate-sspm-acpi-paths.patch" = {
+      enable = enableMt8901Platform;
+      comment = "soc: mediatek: gate SSPM-dependent ACPI paths (omarchy 1098)";
+    };
+    "0046-thunderbolt-platform-keep-tunnel-rps-awake.patch" = {
+      enable = false;
+      comment = "thunderbolt-platform: keep N1x tunnel Root Ports awake for PCIe tunnels (omarchy 1105) — requires newer nhi_platform.c (1080/1081/1085)";
+    };
     "0003-surface_aggregator_registry-MSHW0733.patch" = {
       enable = !enableMt8901Platform;
       comment = "SSAM platform hub entry for Surface Laptop Ultra (battery + AC); disabled until the NVDA0240 transport is integrated";

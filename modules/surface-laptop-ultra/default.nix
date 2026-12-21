@@ -629,6 +629,12 @@ in
     systemd.services.nvidia-suspend = mkIf cfg.enableNvidiaN1x { enable = false; };
     systemd.services.nvidia-resume = mkIf cfg.enableNvidiaN1x { enable = false; };
 
+    # surface-ultra-amp-sleep needs to talk to PipeWire/WirePlumber in `pre`
+    # before unbinding mtk_sdw_mc; systemd 255+ freezes user.slice before
+    # system-sleep hooks, which deadlocks unbind in snd_card_disconnect_sync().
+    systemd.services.systemd-suspend.environment.SYSTEMD_SLEEP_FREEZE_USER_SESSIONS =
+      mkIf (cfg.enableMt8901Platform && cfg.rt1320Firmware != null) "false";
+
     # ------------------------------------------------------------------
     # Input: udev, libinput, hwdb
     # ------------------------------------------------------------------
