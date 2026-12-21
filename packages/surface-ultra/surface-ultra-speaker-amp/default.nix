@@ -42,6 +42,26 @@ stdenv.mkDerivation {
       --replace-fail 'sleep ' '${pkgs.coreutils}/bin/sleep ' \
       --replace-fail 'seq ' '${pkgs.coreutils}/bin/seq ' \
       --replace-fail 'setsid ' '${pkgs.util-linux}/bin/setsid '
+
+    install -Dm755 surface-ultra-amp-sleep $out/lib/systemd/system-sleep/surface-ultra-amp-sleep
+    substituteInPlace $out/lib/systemd/system-sleep/surface-ultra-amp-sleep \
+      --replace-fail '#!/bin/bash' '#!${pkgs.bash}/bin/bash' \
+      --replace-fail 'set -u' 'set -u
+export PATH=${
+        lib.makeBinPath [
+          pkgs.alsa-utils
+          pkgs.coreutils
+          pkgs.findutils
+          pkgs.gnugrep
+          pkgs.kmod
+          pkgs.libgpiod
+          pkgs.pipewire
+          pkgs.procps
+          pkgs.pulseaudio
+          pkgs.systemd
+          pkgs.util-linux
+        ]
+      }:/run/current-system/sw/bin:$PATH'
     runHook postInstall
   '';
 

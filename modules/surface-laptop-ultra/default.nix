@@ -637,10 +637,6 @@ in
       # the kbd-capslock trigger delays Caps Lock itself. Leave it unlinked.
       # (surface-ultra-misc/keyboard/73-surface-capslock-led.rules)
       ACTION=="add", SUBSYSTEM=="leds", KERNEL=="input*::capslock", ATTRS{name}=="MSHW0794:00 045E:0CC7 Keyboard", ATTR{trigger}="none"
-      # [usb4] keep the USB4 tunnel root ports (NVIDIA 10de:22cf) out of runtime
-      # suspend; while suspended, dock devices behind them do not enumerate.
-      # (Approach from teo-casares; upstream file: surface-ultra-misc/usb4/)
-      ACTION=="add|bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{device}=="0x22cf", ATTR{power/control}="on"
 
       # [touchpad] bind the ELAN 04F3:3358 touchpad to the hid-multitouch class
       # used by Windows Precision Touchpads (palm rejection via Confidence bit).
@@ -706,6 +702,14 @@ in
         source = "${slu.n1x-wake-timer}/lib/systemd/system-sleep/n1x-wake-timer";
         mode = "0755";
       };
+      # Cut RT1320 speaker amp LDOs (GPIO 47/74) on s2idle and restore after
+      # resume (Linux skips ACPI CNT0._PS3/_PS0). From surface-ultra-misc.
+      "systemd/system-sleep/surface-ultra-amp-sleep" =
+        mkIf (cfg.enableMt8901Platform && cfg.rt1320Firmware != null)
+          {
+            source = "${slu.surface-ultra-speaker-amp}/lib/systemd/system-sleep/surface-ultra-amp-sleep";
+            mode = "0755";
+          };
     };
 
     # eDP backlight — auto variant (lux->nits via the TCS3430 als sensor,
