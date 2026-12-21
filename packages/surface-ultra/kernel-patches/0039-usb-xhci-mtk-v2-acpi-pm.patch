@@ -595,7 +595,7 @@ index 0000000..779e471
 +#define P3L_RX_FE_RESERVE_VAL			(0x0 << 22)
 +
 +// sw macros
-+#define U3_CLK_WAIT_MS			10
++#define U3_CLK_WAIT_MS			100
 +#define MS_TO_US			1000
 +#define WAIT_UNIT_US			10
 +#define TEST_HSRAM_ARRAY_SIZE		32
