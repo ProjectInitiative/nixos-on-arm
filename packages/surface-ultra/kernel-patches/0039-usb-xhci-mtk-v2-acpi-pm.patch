@@ -1117,7 +1117,7 @@ index 0000000..779e471
 +
 +	dev_dbg(priv->dev, " %s\n", __func__);
 +
-+	ret = mtk_pwrap_dev_resume(priv->pwrap_cfg, 0);
++	ret = mtk_pwrap_dev_resume(priv->pwrap_cfg, 1);
 +	if (ret) {
 +		dev_err(priv->dev, "pwrap resume failed (%d)\n", ret);
 +		return ret;
@@ -1137,7 +1137,7 @@ index 0000000..779e471
 +
 +	sphy_power_off(&priv->sphy);
 +
-+	ret = mtk_pwrap_dev_suspend(priv->pwrap_cfg, 0);
++	ret = mtk_pwrap_dev_suspend(priv->pwrap_cfg, 1);
 +	if (!ret)
 +		return 0;
 +
@@ -1147,7 +1147,7 @@ index 0000000..779e471
 +	 * A failed Power Wrap request may still have reached firmware. Confirm
 +	 * D0 before accessing local USB registers during rollback.
 +	 */
-+	rollback_ret = mtk_pwrap_dev_resume(priv->pwrap_cfg, 0);
++	rollback_ret = mtk_pwrap_dev_resume(priv->pwrap_cfg, 1);
 +	if (rollback_ret) {
 +		dev_err(priv->dev, "pwrap suspend rollback failed (%d)\n",
 +			rollback_ret);

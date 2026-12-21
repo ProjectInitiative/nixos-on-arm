@@ -551,7 +551,7 @@ index b845a59..809aca2 100644
 +	int ret, rollback_ret;
 +
 +	if (has_acpi_companion(dev) && mdata->pwrap_ctrl && mdata->power_state) {
-+		ret = mtk_pwrap_dev_suspend(mdata->pwrap_ctrl, 0);
++		ret = mtk_pwrap_dev_suspend(mdata->pwrap_ctrl, 1);
 +		/* A failed request leaves the hardware state ambiguous. */
 +		mdata->power_state = false;
 +		mdata->pwrap_state_unknown = !!ret;

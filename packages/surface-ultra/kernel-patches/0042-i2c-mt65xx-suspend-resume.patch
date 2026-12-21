@@ -107,7 +107,7 @@ index ac6df7b..888324a 100644
 +	if (!i2c->power_state)
 +		return -EIO;
 +
-+	ret = mtk_pwrap_dev_suspend(i2c->pwrap_ctrl, 0);
++	ret = mtk_pwrap_dev_suspend(i2c->pwrap_ctrl, 1);
 +	/* A failed request leaves the hardware state ambiguous. */
 +	i2c->power_state = false;
 +	return ret;
@@ -120,7 +120,7 @@ index ac6df7b..888324a 100644
 +	if (!i2c->pwrap_ctrl || i2c->power_state)
 +		return 0;
 +
-+	ret = mtk_pwrap_dev_resume(i2c->pwrap_ctrl, 0);
++	ret = mtk_pwrap_dev_resume(i2c->pwrap_ctrl, 1);
 +	if (ret)
 +		return ret;
 +
