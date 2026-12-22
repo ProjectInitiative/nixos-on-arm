@@ -691,6 +691,7 @@ in
       MatchVendor=0x04F3
       MatchProduct=0x3358
       AttrInputProp=+INPUT_PROP_PRESSUREPAD
+      AttrPalmPressureThreshold=100
     '';
 
     # ------------------------------------------------------------------
