@@ -15,7 +15,7 @@ and gate the camera island when idle.
 diff --git a/kernel/surface_ccu_boot.c b/kernel/surface_ccu_boot.c
 --- a/kernel/surface_ccu_boot.c
 +++ b/kernel/surface_ccu_boot.c
-@@ -541,6 +541,54 @@ static int surface_ccu_boot_resume_early(struct device *dev)
+@@ -541,6 +541,50 @@ static int surface_ccu_boot_resume_early(struct device *dev)
  	return 0;
  }
  
@@ -60,10 +60,6 @@ diff --git a/kernel/surface_ccu_boot.c b/kernel/surface_ccu_boot.c
 +static struct attribute *surface_ccu_boot_attrs[] = {
 +	&dev_attr_ccu_power.attr,
 +	NULL,
-+};
-+
-+static const struct attribute_group surface_ccu_boot_group = {
-+	.attrs = surface_ccu_boot_attrs,
 +};
 +ATTRIBUTE_GROUPS(surface_ccu_boot);
 +
