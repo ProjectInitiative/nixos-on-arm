@@ -1,0 +1,118 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kyle Petryszak <6314611+ProjectInitiative@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 10:56:30 -0600
+Subject: [PATCH] soc: mediatek: power_wrap: RMW bits [3:1] for PSLI/BestPerf and expose sysfs
+
+Windows nvpep.sys (0x14002c190) updates \_SB_.PEPD.PSLI (0x1C871E00) using a
+bits [3:1] read-modify-write ((old & ~0xe) | (val & 0xe)) with 0 (power-saver),
+2 (balanced), or 4 (performance). Linux mtk_pwrap previously wrote 0x4 blindly
+at probe and never lowered it.
+
+Verified live on Surface Laptop Ultra (N1X): setting 0x1C871E00 to 0 saved
+~0.97 W awake idle (15.06 W -> 14.09 W, GPU 0.77 W -> 0.55 W).
+
+Switch pwrap_write_bestperf_flag() to a bits [3:1] RMW helper and expose
+/sys/bus/platform/devices/NVDA6210:00/bestperf (0/2/4) so n1x-epp-profile
+can follow the active power profile.
+---
+ drivers/soc/mediatek/power_wrap/power_wrap.c | 59 +++++++++++++++++++-
+ 1 file changed, 57 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/soc/mediatek/power_wrap/power_wrap.c b/drivers/soc/mediatek/power_wrap/power_wrap.c
+--- a/drivers/soc/mediatek/power_wrap/power_wrap.c
++++ b/drivers/soc/mediatek/power_wrap/power_wrap.c
+@@ -647,20 +647,43 @@ static void pwrap_write_bestperf_flag(struct device *dev)
+ {
+ 	void __iomem *vaddr;
++	u32 old, new;
+ 
+ 	vaddr = ioremap(PWRAP_PERF_SETTING_ADDR, PWRAP_PERF_SETTING_LEN);
+ 	if (!vaddr) {
+ 		dev_warn(dev,
+ 			 "Perf: failed to map physical address 0x%x\n",
+ 			 PWRAP_PERF_SETTING_ADDR);
+ 		return;
+ 	}
+ 
+-	writel(PWRAP_BEST_PERF_VAL, vaddr);
++	old = readl(vaddr);
++	new = (old & ~0xeU) | (PWRAP_BEST_PERF_VAL & 0xeU);
++	writel(new, vaddr);
+ 
+ 	dev_info(dev,
+-		 "BestPerf Mode enabled via address phys=0x%x len=0x%x val=0x%x\n",
++		 "BestPerf Mode enabled via address phys=0x%x len=0x%x val=0x%x (old=0x%x new=0x%x)\n",
+ 		 PWRAP_PERF_SETTING_ADDR, PWRAP_PERF_SETTING_LEN,
+-		 PWRAP_BEST_PERF_VAL);
++		 PWRAP_BEST_PERF_VAL, old, new);
+ 
+ 	iounmap(vaddr);
+ }
++
++static int pwrap_bestperf_rw(u32 *val, bool write)
++{
++	void __iomem *vaddr;
++	u32 old, new;
++
++	vaddr = ioremap(PWRAP_PERF_SETTING_ADDR, PWRAP_PERF_SETTING_LEN);
++	if (!vaddr)
++		return -ENOMEM;
++	old = readl(vaddr);
++	if (write) {
++		new = (old & ~0xeU) | (*val & 0xeU);
++		writel(new, vaddr);
++		*val = new;
++	} else {
++		*val = old & 0xeU;
++	}
++	iounmap(vaddr);
++	return 0;
++}
+@@ -1620,6 +1643,40 @@ static ssize_t pwrap_power_ctrl_req_store(struct device *dev,
+ 	return count;
+ }
+ DEVICE_ATTR_WO(pwrap_power_ctrl_req);
++
++static ssize_t bestperf_show(struct device *dev,
++			     struct device_attribute *attr, char *buf)
++{
++	u32 val = 0;
++	int err;
++
++	err = pwrap_bestperf_rw(&val, false);
++	if (err)
++		return err;
++
++	return sysfs_emit(buf, "%u\n", val);
++}
++
++static ssize_t bestperf_store(struct device *dev,
++			      struct device_attribute *attr,
++			      const char *buf, size_t count)
++{
++	u32 val;
++	int err;
++
++	err = kstrtou32(buf, 0, &val);
++	if (err)
++		return err;
++	if (val != 0 && val != 2 && val != 4)
++		return -EINVAL;
++
++	err = pwrap_bestperf_rw(&val, true);
++	if (err)
++		return err;
++
++	return count;
++}
++DEVICE_ATTR_RW(bestperf);
+ 
+ static struct attribute *pwrap_attrs[] = {
+ 	&dev_attr_pwrap_dev_probe.attr,
+@@ -1632,5 +1689,6 @@ static struct attribute *pwrap_attrs[] = {
+ 	&dev_attr_pwrap_com_active.attr,
+ 	&dev_attr_pwrap_dev_config_query.attr,
+ 	&dev_attr_pwrap_power_ctrl_req.attr,
++	&dev_attr_bestperf.attr,
+ 	NULL,
+ };

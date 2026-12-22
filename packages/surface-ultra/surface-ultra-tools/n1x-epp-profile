@@ -12,6 +12,7 @@
 set -u
 VAL_SYS=/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference_val
 STATE=/var/lib/power-profiles-daemon/state.ini
+BESTPERF_SYS=/sys/bus/platform/devices/NVDA6210:00/bestperf
 current=""
 profile=""
 profile_of_val() {
@@ -29,14 +30,18 @@ if [ -e /sys/devices/system/cpu/cpu0/cpufreq/auto_select ]; then
 fi
 apply() {
   case "$1" in
-    performance)   v=0;   emax=0;       pmax=0 ;;
-    power-saver)   v=255; emax=1800000; pmax=2000000 ;;
-    *)             v=127; emax=2400000; pmax=3200000 ;;
+    performance)   v=0;   emax=0;       pmax=0;       bp=4 ;;
+    power-saver)   v=255; emax=1800000; pmax=2000000; bp=0 ;;
+    *)             v=127; emax=2400000; pmax=3200000; bp=2 ;;
   esac
   [ "$v" = "$current" ] && return 0
   for f in /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference_val; do
     echo "$v" > "$f" 2>/dev/null
   done
+  # Mirror nvpep.sys 0x14002c190 PSLI/BestPerf register (0/2/4) when exposed.
+  if [ -w "$BESTPERF_SYS" ]; then
+    echo "$bp" > "$BESTPERF_SYS" 2>/dev/null
+  fi
   # Firmware ignores EPP 255 for boost ceilings, so also apply explicit
   # scaling_max_freq caps per profile (0 = full cpuinfo_max_freq).
   for p in /sys/devices/system/cpu/cpufreq/policy*; do
@@ -53,7 +58,7 @@ apply() {
     echo "$cap" > "$p/scaling_max_freq" 2>/dev/null
   done
   current="$v"
-  echo "$(date -Is) profile=$1 -> EPP $v (E max=${emax:-full} P max=${pmax:-full})"
+  echo "$(date -Is) profile=$1 -> EPP $v bestperf=$bp (E max=${emax:-full} P max=${pmax:-full})"
 }
 read_profile() {
   # Prefer the D-Bus value when gdbus is available; fall back to the state file.

@@ -172,6 +172,10 @@ let
       enable = enableMt8901Platform;
       comment = "power_wrap: evaluate PEPD.PSSR and send its 6-word SCMI init message (matches nvpep.sys)";
     };
+    "0048-power-wrap-bestperf-rmw.patch" = {
+      enable = enableMt8901Platform;
+      comment = "power_wrap: RMW bits [3:1] for PSLI/BestPerf (0x1C871E00) and expose sysfs attribute (matches nvpep.sys 0x14002c190)";
+    };
     "0003-surface_aggregator_registry-MSHW0733.patch" = {
       enable = !enableMt8901Platform;
       comment = "SSAM platform hub entry for Surface Laptop Ultra (battery + AC); disabled until the NVDA0240 transport is integrated";
