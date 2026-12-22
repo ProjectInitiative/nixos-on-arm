@@ -1,0 +1,80 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kyle Petryszak <6314611+ProjectInitiative@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 11:32:00 -0600
+Subject: [PATCH] ccu-boot: expose ccu_power sysfs attribute to gate HFRP camera island
+
+surface-ccu-boot currently holds HFRP power domains 0/2/5 and the CCU clocks
+powered on continuously while awake (only withdrawing them in suspend_late).
+Expose /sys/bus/platform/devices/NVDA8600:00/ccu_power (0/1) using the
+existing ccu_power(cb, false) / ccu_boot_again(cb) helpers so we can measure
+and gate the camera island when idle.
+---
+ kernel/surface_ccu_boot.c | 49 +++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 49 insertions(+)
+
+diff --git a/kernel/surface_ccu_boot.c b/kernel/surface_ccu_boot.c
+--- a/kernel/surface_ccu_boot.c
++++ b/kernel/surface_ccu_boot.c
+@@ -541,6 +541,54 @@ static int surface_ccu_boot_resume_early(struct device *dev)
+ 	return 0;
+ }
+ 
++static ssize_t ccu_power_show(struct device *dev,
++			      struct device_attribute *attr, char *buf)
++{
++	struct ccu_boot *cb = dev_get_drvdata(dev);
++
++	return sysfs_emit(buf, "%d\n", cb && cb->up ? 1 : 0);
++}
++
++static ssize_t ccu_power_store(struct device *dev,
++			       struct device_attribute *attr,
++			       const char *buf, size_t count)
++{
++	struct ccu_boot *cb = dev_get_drvdata(dev);
++	bool on;
++	int ret;
++
++	if (!cb)
++		return -ENODEV;
++	ret = kstrtobool(buf, &on);
++	if (ret)
++		return ret;
++	if (on && !cb->up) {
++		ret = ccu_boot_again(cb);
++		if (ret) {
++			dev_err(dev, "CCU power-on failed: %d\n", ret);
++			return ret;
++		}
++		cb->up = true;
++		dev_info(dev, "camera island powered on via sysfs\n");
++	} else if (!on && cb->up) {
++		ccu_power(cb, false);
++		cb->up = false;
++		dev_info(dev, "camera island powered off via sysfs\n");
++	}
++	return count;
++}
++static DEVICE_ATTR_RW(ccu_power);
++
++static struct attribute *surface_ccu_boot_attrs[] = {
++	&dev_attr_ccu_power.attr,
++	NULL,
++};
++
++static const struct attribute_group surface_ccu_boot_group = {
++	.attrs = surface_ccu_boot_attrs,
++};
++ATTRIBUTE_GROUPS(surface_ccu_boot);
++
+ static const struct dev_pm_ops surface_ccu_boot_pm = {
+ 	LATE_SYSTEM_SLEEP_PM_OPS(surface_ccu_boot_suspend_late, surface_ccu_boot_resume_early)
+ };
+@@ -555,6 +603,7 @@ static struct platform_driver surface_ccu_boot_driver = {
+ 	.probe = surface_ccu_boot_probe,
+ 	.driver = {
+ 		.name = "surface-ccu-boot",
++		.dev_groups = surface_ccu_boot_groups,
+ 		.pm = pm_sleep_ptr(&surface_ccu_boot_pm),
+ 		.acpi_match_table = surface_ccu_boot_acpi,
+ 		.probe_type = PROBE_FORCE_SYNCHRONOUS,

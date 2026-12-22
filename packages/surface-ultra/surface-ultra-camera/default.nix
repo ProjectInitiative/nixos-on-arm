@@ -38,6 +38,7 @@ stdenv.mkDerivation {
     ./0003-clock-release.patch
     ./0004-surface-dmi.patch
     ./0005-front-retry.patch
+    ./0006-ccu-power-sysfs.patch
   ];
 
   nativeBuildInputs = kernel.moduleBuildDependencies;
