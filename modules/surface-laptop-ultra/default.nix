@@ -692,6 +692,16 @@ in
       MatchProduct=0x3358
       AttrInputProp=+INPUT_PROP_PRESSUREPAD
       AttrPalmPressureThreshold=100
+
+      # Surface Laptop Ultra (N1X) internal keyboard (MSHW0794, 045E:0CC7) is
+      # attached over I2C, so libinput does not classify it as internal by
+      # default and never pairs it with the touchpad for disable-while-typing.
+      [Surface Laptop Ultra Keyboard]
+      MatchUdevType=keyboard
+      MatchBus=i2c
+      MatchVendor=0x045E
+      MatchProduct=0x0CC7
+      AttrKeyboardIntegration=internal
     '';
 
     # ------------------------------------------------------------------
