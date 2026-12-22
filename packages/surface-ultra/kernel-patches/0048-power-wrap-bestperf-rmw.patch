@@ -15,8 +15,9 @@ Switch pwrap_write_bestperf_flag() to a bits [3:1] RMW helper and expose
 /sys/bus/platform/devices/NVDA6210:00/bestperf (0/2/4) so n1x-epp-profile
 can follow the active power profile.
 ---
- drivers/soc/mediatek/power_wrap/power_wrap.c | 59 +++++++++++++++++++-
- 1 file changed, 57 insertions(+), 2 deletions(-)
+ drivers/soc/mediatek/power_wrap/power_wrap.c       | 26 ++++++++++++-
+ drivers/soc/mediatek/power_wrap/power_wrap_sysfs.c | 37 +++++++++++++++++++
+ 2 files changed, 61 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/soc/mediatek/power_wrap/power_wrap.c b/drivers/soc/mediatek/power_wrap/power_wrap.c
 --- a/drivers/soc/mediatek/power_wrap/power_wrap.c
@@ -49,7 +50,7 @@ diff --git a/drivers/soc/mediatek/power_wrap/power_wrap.c b/drivers/soc/mediatek
  	iounmap(vaddr);
  }
 +
-+static int pwrap_bestperf_rw(u32 *val, bool write)
++int pwrap_bestperf_rw(u32 *val, bool write)
 +{
 +	void __iomem *vaddr;
 +	u32 old, new;
@@ -68,10 +69,15 @@ diff --git a/drivers/soc/mediatek/power_wrap/power_wrap.c b/drivers/soc/mediatek
 +	iounmap(vaddr);
 +	return 0;
 +}
-@@ -1620,6 +1643,40 @@ static ssize_t pwrap_power_ctrl_req_store(struct device *dev,
+diff --git a/drivers/soc/mediatek/power_wrap/power_wrap_sysfs.c b/drivers/soc/mediatek/power_wrap/power_wrap_sysfs.c
+--- a/drivers/soc/mediatek/power_wrap/power_wrap_sysfs.c
++++ b/drivers/soc/mediatek/power_wrap/power_wrap_sysfs.c
+@@ -564,6 +564,42 @@ static ssize_t pwrap_power_ctrl_req_store(struct device *dev,
  	return count;
  }
  DEVICE_ATTR_WO(pwrap_power_ctrl_req);
++
++extern int pwrap_bestperf_rw(u32 *val, bool write);
 +
 +static ssize_t bestperf_show(struct device *dev,
 +			     struct device_attribute *attr, char *buf)
@@ -109,7 +115,7 @@ diff --git a/drivers/soc/mediatek/power_wrap/power_wrap.c b/drivers/soc/mediatek
  
  static struct attribute *pwrap_attrs[] = {
  	&dev_attr_pwrap_dev_probe.attr,
-@@ -1632,5 +1689,6 @@ static struct attribute *pwrap_attrs[] = {
+@@ -574,5 +610,6 @@ static struct attribute *pwrap_attrs[] = {
  	&dev_attr_pwrap_com_active.attr,
  	&dev_attr_pwrap_dev_config_query.attr,
  	&dev_attr_pwrap_power_ctrl_req.attr,
