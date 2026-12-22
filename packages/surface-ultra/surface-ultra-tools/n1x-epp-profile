@@ -29,16 +29,31 @@ if [ -e /sys/devices/system/cpu/cpu0/cpufreq/auto_select ]; then
 fi
 apply() {
   case "$1" in
-    performance)   v=0 ;;
-    power-saver)   v=255 ;;
-    *)             v=127 ;;
+    performance)   v=0;   emax=0;       pmax=0 ;;
+    power-saver)   v=255; emax=1800000; pmax=2000000 ;;
+    *)             v=127; emax=2400000; pmax=3200000 ;;
   esac
   [ "$v" = "$current" ] && return 0
   for f in /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference_val; do
     echo "$v" > "$f" 2>/dev/null
   done
+  # Firmware ignores EPP 255 for boost ceilings, so also apply explicit
+  # scaling_max_freq caps per profile (0 = full cpuinfo_max_freq).
+  for p in /sys/devices/system/cpu/cpufreq/policy*; do
+    [ -r "$p/cpuinfo_max_freq" ] || continue
+    max=$(cat "$p/cpuinfo_max_freq")
+    if [ "$max" -gt 3000000 ]; then
+      cap=$pmax
+    else
+      cap=$emax
+    fi
+    if [ "$cap" -eq 0 ] || [ "$cap" -gt "$max" ]; then
+      cap=$max
+    fi
+    echo "$cap" > "$p/scaling_max_freq" 2>/dev/null
+  done
   current="$v"
-  echo "$(date -Is) profile=$1 -> EPP $v"
+  echo "$(date -Is) profile=$1 -> EPP $v (E max=${emax:-full} P max=${pmax:-full})"
 }
 read_profile() {
   # Prefer the D-Bus value when gdbus is available; fall back to the state file.
