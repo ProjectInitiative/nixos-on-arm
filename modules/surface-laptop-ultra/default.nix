@@ -767,7 +767,21 @@ in
         RemainAfterExit = true;
         ExecStart =
           if (cfg.enableMt8901Platform && cfg.rt1320Firmware != null) then
-            "${slu.surface-ultra-speaker-amp}/bin/speaker-amp-gain"
+            pkgs.writeShellScript "n1x-rt1320-stereo" ''
+              set -u
+              amixer="${pkgs.alsa-utils}/bin/amixer"
+              # Retry RX Channel Select until both amps are awake and read back 2/3
+              # (early boot writes to 0x41080200 fail with -EIO while DSP FW loads).
+              for _ in $(${pkgs.coreutils}/bin/seq 1 30); do
+                $amixer -q -c mt8901soundwire cset name="rt1320-1 RX Channel Select" 2 || true
+                $amixer -q -c mt8901soundwire cset name="rt1320-2 RX Channel Select" 3 || true
+                c1=$($amixer -c mt8901soundwire cget name="rt1320-1 RX Channel Select" 2>/dev/null | ${pkgs.gnugrep}/bin/grep -o 'values=[0-9]*' || true)
+                c2=$($amixer -c mt8901soundwire cget name="rt1320-2 RX Channel Select" 2>/dev/null | ${pkgs.gnugrep}/bin/grep -o 'values=[0-9]*' || true)
+                [ "$c1" = "values=2" ] && [ "$c2" = "values=3" ] && break
+                ${pkgs.coreutils}/bin/sleep 1
+              done
+              exec "${slu.surface-ultra-speaker-amp}/bin/speaker-amp-gain"
+            ''
           else
             pkgs.writeShellScript "n1x-rt1320-stereo" ''
               ${pkgs.alsa-utils}/bin/amixer -q -c mt8901soundwire cset name="rt1320-1 RX Channel Select" 2 || true
