@@ -384,6 +384,11 @@ in
                 IOMMU_DEFAULT_DMA_STRICT = lib.mkForce no;
                 IOMMU_DEFAULT_PASSTHROUGH = lib.mkForce yes;
                 ARM_SMMU_DISABLE_BYPASS_BY_DEFAULT = lib.mkForce no;
+                # Enable tickless idle so idle CPUs stop the 250 Hz (4 ms) tick
+                # and can enter deep LPI-5 / LPI-6 states (exit latency >7 ms).
+                # NO_HZ_FULL only stops ticks on nohz_full= CPUs (empty here).
+                NO_HZ_IDLE = lib.mkForce yes;
+                NO_HZ_FULL = lib.mkForce no;
               } // optionalAttrs cfg.enableMt8901Platform {
                 # ACPI-only drivers added by the 001x/002x MT8901 series.
                 PINCTRL_MT8901 = yes;   # GPIO/EINT controller (NVDA9221)
