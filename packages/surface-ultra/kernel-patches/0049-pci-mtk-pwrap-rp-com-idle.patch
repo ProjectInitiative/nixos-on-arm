@@ -1,0 +1,214 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kyle Petryszak <6314611+ProjectInitiative@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 09:22:00 -0600
+Subject: [PATCH] PCI: mtk-pwrap: send SCMI_COM_IDLE for root ports with component idle constraints
+
+Windows nvpep.sys dispatches SCMI_COM_IDLE (action 0x03000000) via 0x1400225c8
+for devices whose PEPD DPMT entry has comp_count > 0 and device_state == 0 and
+whose GDSC SRTP[4] is non-zero. On Surface Laptop Ultra, PCI6.RP0_ (Realtek SD
+card reader, dev_id 0x10) and PCI9.RP0_ (MT7925 Wi-Fi 7, dev_id 0x13) use this
+path instead of D3.
+
+pci-mtk-pwrap.c previously probed only the host bridge (\_SB_.PCIx), leaving
+the root port (\_SB_.PCIx.RP0_) unprobed and mtk_pwrap_com_idle() /
+mtk_pwrap_com_active() with zero kernel callers.
+
+Add mtk_pwrap_dev_supports_com_idle() to power_wrap and probe each root port's
+own ACPI handle in mtk_pci_pwrap_init(). In suspend_noirq / resume_noirq, pair
+mtk_pwrap_com_idle(rp_ctrl, 0) and mtk_pwrap_com_active(rp_ctrl, 0) non-fatally
+for qualifying root ports.
+---
+ drivers/pci/pci-mtk-pwrap.c                  | 68 +++++++++++++++++++-
+ drivers/soc/mediatek/power_wrap/power_wrap.c | 11 ++++
+ include/linux/soc/mediatek/mtk-pwrap.h       |  6 ++
+ 3 files changed, 83 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/pci/pci-mtk-pwrap.c b/drivers/pci/pci-mtk-pwrap.c
+index 3496a20..a1b2c3d 100644
+--- a/drivers/pci/pci-mtk-pwrap.c
++++ b/drivers/pci/pci-mtk-pwrap.c
+@@ -33,8 +33,11 @@ struct mtk_pci_pwrap_ctrl {
+ struct mtk_pci_pwrap_port {
+ 	struct pci_dev *pdev;
+ 	struct mtk_pci_pwrap_ctrl *ctrl;
++	void *rp_ctrl;
++	char *rp_acpi_path;
+ 	struct list_head list;
+ 	bool system_ready;
++	bool com_idle;
+ };
+ 
+ static DEFINE_MUTEX(mtk_pci_pwrap_lock);
+@@ -198,10 +201,18 @@ static void mtk_pci_pwrap_release_port(void *data)
+ {
+ 	struct mtk_pci_pwrap_port *port = data;
+ 	struct mtk_pci_pwrap_ctrl *ctrl = port->ctrl;
++	int ret;
+ 
+ 	mutex_lock(&mtk_pci_pwrap_lock);
+ 	if (port->system_ready && ctrl->ready_count)
+ 		ctrl->ready_count--;
++	if (port->rp_ctrl) {
++		ret = mtk_pwrap_dev_remove(port->rp_ctrl);
++		if (ret)
++			dev_warn(&port->pdev->dev,
++				 "pwrap rp remove failed: %d\n", ret);
++		ACPI_FREE(port->rp_acpi_path);
++	}
+ 	list_del(&port->list);
+ 	mtk_pci_pwrap_put_ctrl_locked(ctrl, &port->pdev->dev);
+ 	mutex_unlock(&mtk_pci_pwrap_lock);
+@@ -212,7 +223,11 @@ void mtk_pci_pwrap_init(struct pci_dev *pdev)
+ 	struct mtk_pci_pwrap_ctrl *ctrl;
+ 	struct mtk_pci_pwrap_port *port;
+ 	struct pci_bus *root_bus;
++	struct acpi_buffer rp_buf = { ACPI_ALLOCATE_BUFFER, NULL };
++	acpi_handle rp_handle;
++	char *rp_path = NULL;
+ 	char *path;
++	void *rp_ctrl = NULL;
+ 	int ret;
+ 
+ 	if (!mtk_pci_pwrap_is_root_port(pdev))
+@@ -225,6 +240,22 @@ void mtk_pci_pwrap_init(struct pci_dev *pdev)
+ 		return;
+ 	}
+ 
++	rp_handle = ACPI_HANDLE(&pdev->dev);
++	if (rp_handle &&
++	    ACPI_SUCCESS(acpi_get_name(rp_handle, ACPI_FULL_PATHNAME, &rp_buf)))
++		rp_path = rp_buf.pointer;
++
++	if (rp_path) {
++		rp_ctrl = mtk_pwrap_dev_probe(rp_path);
++		if (!mtk_pwrap_dev_supports_com_idle(rp_ctrl)) {
++			if (rp_ctrl)
++				mtk_pwrap_dev_remove(rp_ctrl);
++			rp_ctrl = NULL;
++			ACPI_FREE(rp_path);
++			rp_path = NULL;
++		}
++	}
++
+ 	port = devm_kzalloc(&pdev->dev, sizeof(*port), GFP_KERNEL);
+ 	if (!port)
+ 		goto out_free_path;
+@@ -263,12 +294,20 @@ void mtk_pci_pwrap_init(struct pci_dev *pdev)
+ 	port->pdev = pdev;
+ 	port->ctrl = ctrl;
++	port->rp_ctrl = rp_ctrl;
++	port->rp_acpi_path = rp_path;
+ 	list_add(&port->list, &mtk_pci_pwrap_ports);
+ 	ctrl->port_count++;
+ 
+ 	ret = devm_add_action(&pdev->dev, mtk_pci_pwrap_release_port, port);
+ 	if (ret) {
+ 		list_del(&port->list);
++		port->rp_ctrl = NULL;
++		port->rp_acpi_path = NULL;
+ 		mtk_pci_pwrap_put_ctrl_locked(ctrl, &pdev->dev);
+ 		dev_warn(&pdev->dev,
+ 			 "pwrap cleanup registration failed: %d\n", ret);
++	} else if (rp_ctrl) {
++		dev_info(&pdev->dev, "pwrap com_idle enabled for %s\n", rp_path);
++		rp_ctrl = NULL;
++		rp_path = NULL;
+ 	}
+@@ -278,6 +317,10 @@ void mtk_pci_pwrap_init(struct pci_dev *pdev)
+ out_unlock:
+ 	mutex_unlock(&mtk_pci_pwrap_lock);
+ out_free_path:
++	if (rp_ctrl)
++		mtk_pwrap_dev_remove(rp_ctrl);
++	if (rp_path)
++		ACPI_FREE(rp_path);
+ 	ACPI_FREE(path);
+ }
+ 
+@@ -317,11 +360,20 @@ void mtk_pci_pwrap_suspend_noirq(struct pci_dev *pdev)
+ 	if (!mtk_pci_pwrap_is_root_port(pdev))
+ 		return;
+ 
+-	if (!mtk_pci_pwrap_port_can_gate(pdev))
+-		return;
+-
+ 	mutex_lock(&mtk_pci_pwrap_lock);
+ 	port = mtk_pci_pwrap_find_port_locked(pdev);
++	if (port && port->rp_ctrl && !port->com_idle) {
++		ret = mtk_pwrap_com_idle(port->rp_ctrl, 0);
++		if (ret)
++			dev_warn(&pdev->dev, "pwrap com_idle failed for %s: %d\n",
++				 port->rp_acpi_path, ret);
++		else
++			port->com_idle = true;
++	}
++
++	if (!mtk_pci_pwrap_port_can_gate(pdev))
++		goto out_ready;
++
+ 	if (!port || port->system_ready)
+ 		goto out_ready;
+ 
+@@ -435,6 +487,15 @@ void mtk_pci_pwrap_resume_noirq(struct pci_dev *pdev)
+ 		ctrl->dstate = DEV_STA_D0;
+ 	}
+ 
++	if (port->rp_ctrl && port->com_idle) {
++		int com_ret = mtk_pwrap_com_active(port->rp_ctrl, 0);
++
++		if (com_ret)
++			dev_warn(&pdev->dev, "pwrap com_active failed for %s: %d\n",
++				 port->rp_acpi_path, com_ret);
++		port->com_idle = false;
++	}
++
+ 	mtk_pci_pwrap_clear_ready_locked(ctrl);
+ 
+ out_unlock:
+diff --git a/drivers/soc/mediatek/power_wrap/power_wrap.c b/drivers/soc/mediatek/power_wrap/power_wrap.c
+index 7fce9d3..d4e5f6a 100644
+--- a/drivers/soc/mediatek/power_wrap/power_wrap.c
++++ b/drivers/soc/mediatek/power_wrap/power_wrap.c
+@@ -449,6 +449,18 @@ bool mtk_pwrap_dev_supports_state_control(void *dev_ctrl)
+ }
+ EXPORT_SYMBOL_GPL(mtk_pwrap_dev_supports_state_control);
+ 
++bool mtk_pwrap_dev_supports_com_idle(void *dev_ctrl)
++{
++	struct pwrap_dev_config *cfg = dev_ctrl;
++
++	return cfg && cfg->control_type == CTRL_BY_SCMI &&
++	       cfg->constraints.enable &&
++	       cfg->constraints.device_state == 0 &&
++	       cfg->constraints.comp_count > 0 &&
++	       cfg->scmi_config.data[SCMI_COM_IDLE][SCMI_DATA_00];
++}
++EXPORT_SYMBOL_GPL(mtk_pwrap_dev_supports_com_idle);
++
+ static int pwrap_config_resource(struct platform_device *pdev, kernel_ulong_t driver_data)
+ {
+ 	enum mtk_pwrap_type type;
+diff --git a/include/linux/soc/mediatek/mtk-pwrap.h b/include/linux/soc/mediatek/mtk-pwrap.h
+index bb29c41..c7d8e9f 100644
+--- a/include/linux/soc/mediatek/mtk-pwrap.h
++++ b/include/linux/soc/mediatek/mtk-pwrap.h
+@@ -78,6 +78,7 @@ int mtk_pwrap_com_active(void *dev_ctrl, u8 com_idx);
+ void *mtk_pwrap_dev_probe(const char *acpi_path);
+ bool mtk_pwrap_usb4_released(void);
+ bool mtk_pwrap_dev_supports_state_control(void *dev_ctrl);
++bool mtk_pwrap_dev_supports_com_idle(void *dev_ctrl);
+ #else
+ static inline int mtk_send_power_control_req(struct _power_cntrl_request *pwrctlreq)
+ {
+@@ -128,6 +129,11 @@ static inline bool mtk_pwrap_dev_supports_state_control(void *dev_ctrl)
+ {
+ 	return false;
+ }
++
++static inline bool mtk_pwrap_dev_supports_com_idle(void *dev_ctrl)
++{
++	return false;
++}
+ #endif /* CONFIG_MTK_POWER_WRAP */
+ 
+ #endif
