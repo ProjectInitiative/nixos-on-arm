@@ -180,6 +180,10 @@ let
       enable = enableMt8901Platform;
       comment = "PCI: mtk-pwrap: probe root port ACPI handles and send SCMI_COM_IDLE/active in suspend/resume_noirq for comp_count>0 device_state==0 ports (PCI6.RP0_, PCI9.RP0_)";
     };
+    "0050-pci-mtk-pwrap-rp-d3.patch" = {
+      enable = enableMt8901Platform;
+      comment = "PCI: mtk-pwrap: send dev_suspend/dev_resume for root ports with D3 constraints (PCIB.RP0_, PCIC.RP0_, PCID.RP0_)";
+    };
     "0003-surface_aggregator_registry-MSHW0733.patch" = {
       enable = !enableMt8901Platform;
       comment = "SSAM platform hub entry for Surface Laptop Ultra (battery + AC); disabled until the NVDA0240 transport is integrated";

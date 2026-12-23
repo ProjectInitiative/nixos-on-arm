@@ -1,8 +1,8 @@
 # nvidia-n1x — NVIDIA 620.85.02 for the Surface Laptop Ultra (N1X, aarch64)
 #
 # Reuses nixpkgs' nvidia-x11/generic.nix (which supports aarch64 via
-# sha256_aarch64) with the omacom/omarchy-pkgs ARM patch set 0003-0007,
-# 0009-0011 for the N1X (pinned at 2026-12-08):
+# sha256_aarch64) with the omacom/omarchy-pkgs patch set 0003-0007,
+# 0009-0016 for the N1X (pinned at 2026-12-23):
 #
 #   0003 set OLED/eDP brightness over AUX
 #   0004 drive both displays of a dock on one N1X USB4 port
@@ -14,6 +14,11 @@
 #        620.85.02 ARM patch set)
 #   0011 publish display events without waiting for DRM locks (avoids 3 s flip
 #        timeouts during suspend/resume, DPMS, and hotplug)
+#   0012 correct VESA DSC 1.1 RC parameter tables
+#   0013 Bigscreen Beyond VR headset DP WAR
+#   0014 insert DMA mapping before DevMemoryTable entry
+#   0015 check sync_file_create() for NULL
+#   0016 allow vmalloc fallback for atomic state (avoids false OOM on Wayland)
 # NVIDIA 620.85.02 includes the former 0008 fix upstream.
 #
 # The open kernel modules build from the open-gpu-kernel-modules GitHub tree
@@ -66,6 +71,11 @@ let
       patch0010
       patch0011
       patch0012
+      patch0013
+      patch0014
+      patch0015
+      patch0016
+      patchTeoSurfaceUltra
       # Surface Laptop Ultra (N1X/GB10Y) rail-gating bring-up harness.
       # Inert unless NVreg_EnableTegraIgpuRailGating=1 is set: forces
       # nv->supports_tegra_igpu_rg for 10de:2e03, skips the device-tree
@@ -79,6 +89,15 @@ let
       # passes and the RG standby path can be evaluated.  Also adds a dmesg
       # diagnostic line (boot42 arch/impl + the RTD3 properties).
       ./nvidia-patches/0014-rtd3-rg-gate.patch
+      # eDP PSR / Panel Replay: expose nvkms module params enable_psr /
+      # enable_panel_replay (default off), gate enable/disable on internal
+      # connector attach and DPMS transitions, and program the VSC SDP
+      # PR/PSR payload plus HEAD_SET_VSC_SDP_CTRL / ONE_SHOT_SELF_REFRESH.
+      # Both params default false; inert unless explicitly set.
+      ./nvidia-patches/0015-edp-psr-panel-replay.patch
+      # NVPCF 3.x ACPI _DSM buffer-size fix (NVIDIA/open-gpu-kernel-modules#1521):
+      # cap Arg3 at 1 KiB and stop dividing the receive buffer by 4.
+      ./nvidia-patches/0016-nvpcf-3x-dsm-buffer.patch
     ];
 
     broken = false;

@@ -176,11 +176,12 @@ in
 
     nvmeSuspendQuirk = mkOption {
       type = types.nullOr types.str;
-      default = "1344:5428";
+      default = "15b7:5050";
       description = ''
         vendor:device for nvme.quirks=<vid>:<did>:simple_suspend — fixes the
-        13 W hot-sleep drain on this machine's Micron 4600 NVMe (from the
-        Windows PCI registry; WSL cannot see the device directly). null =
+        13 W hot-sleep drain on this machine's Sandisk NVMe (15b7:5050). The
+        in-kernel DMI quirk (0034) already covers the Surface Laptop Ultra, so
+        this is only a fallback for hosts that need the cmdline form. null =
         don't set the quirk.
 '';
     };

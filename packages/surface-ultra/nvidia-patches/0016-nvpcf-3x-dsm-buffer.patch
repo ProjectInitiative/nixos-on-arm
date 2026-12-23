@@ -1,0 +1,31 @@
+diff -r a/src/nvidia/arch/nvalloc/unix/src/os.c b/src/nvidia/arch/nvalloc/unix/src/os.c
+--- a/src/nvidia/arch/nvalloc/unix/src/os.c	2026-12-23 14:40:00.000000000 -0600
++++ b/src/nvidia/arch/nvalloc/unix/src/os.c	2026-12-23 14:40:00.000000000 -0600
+@@ -3273,7 +3273,9 @@
+         case ACPI_DSM_FUNCTION_NVPCF_3X:
+             pAcpiDsmGuid = (NvU8 *)&NVPCF_ACPI_DSM_GUID;
+             acpiDsmRev = NVPCF_3X_ACPI_DSM_REVISION_ID;
+-            acpiDsmInArgSize = (*pSize);
++            // *pSize is the output buffer's size; Arg3 is capped at the
++            // kernel interface's 1 KiB (NV_MAX_ACPI_DSM_PARAM_SIZE).
++            acpiDsmInArgSize = NV_MIN((*pSize), 1024);
+             acpiNvpcfDsmFunction = NV_TRUE;
+             break;
+ 
+diff -r a/src/nvidia/src/kernel/rmapi/client_resource.c b/src/nvidia/src/kernel/rmapi/client_resource.c
+--- a/src/nvidia/src/kernel/rmapi/client_resource.c	2026-12-23 14:40:00.000000000 -0600
++++ b/src/nvidia/src/kernel/rmapi/client_resource.c	2026-12-23 14:40:00.000000000 -0600
+@@ -3331,13 +3331,6 @@
+                         goto nvpcf3xGetParams_exit;
+                     }
+                 }
+-                else
+-                {
+-                    // Divide by 4 for cases of sub-func 1,2,3 that are passing in
+-                    // a buffer to receive data via because NvU32 pointer is passed
+-                    // below in osCallACPI_DSM call.
+-                    dataSize = dataSize / 4;
+-                }
+             }
+             else
+             {

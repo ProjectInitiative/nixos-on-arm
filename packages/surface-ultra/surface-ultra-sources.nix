@@ -11,10 +11,10 @@
 #     any file changes its raw_url, so a drift fails the hash — deliberate:
 #     SLU patches are kernel-version-sensitive and must not float silently.
 #   - ikegam/surface-ultra-camera @ ab9c751 (2026-11): MT8991 camera ISP
-#   - ikegam/surface-ultra-misc   @ 8941bf6 (2026-12-04): includes the tested
-#     GTDT wake timer and sleep hook, plus updated platform drivers/tools
-#   - omacom/omarchy-pkgs @ c43e20d (2026-12-08): NVIDIA 620.85.02 ARM patch
-#     set 0003-0007, 0009-0011 (0008 is included upstream in 620.85.02)
+#   - ikegam/surface-ultra-misc   @ f8fc1d0 (2026-12-21): wake-timer s2idle
+#     guard, sdw-frame, speaker-amp regcache/ACPI SDCA updates
+#   - omacom/omarchy-pkgs @ 1708538 (2026-12-23): NVIDIA 620.85.02 patch set
+#     0003-0007, 0009-0016 (0008 is included upstream in 620.85.02)
 #   - NVIDIA 620.85.02 aarch64 userspace and open-gpu-kernel-modules tree
 #
 # To update: `nix store prefetch-file --unpack <url> --json` to pre-compute a
@@ -69,44 +69,65 @@ in
     n1xDkmsGuard = gistFile "n1x-dkms-guard" "sha256-xeI1CB6kz+pSUozz0FfglZVUxduLffh8KwCccTor0/w=";
   };
 
-  # --- omarchy-pkgs NVIDIA ARM patches (620.85.02, pinned 2026-12-08) ----
+  # --- omarchy-pkgs NVIDIA patches (620.85.02, pinned 2026-12-23) --------
   # Patch paths match NVIDIA's open-gpu-kernel-modules source tree.
   nvidia = {
     inherit fetchurl;
 
     patch0003 = fetchurl {
-      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/c43e20d049889de9fbd0b720bf60e7b6bfdf98f5/pkgbuilds/nvidia-open-dkms/0003-set-oled-edp-brightness-over-aux.patch";
+      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/1708538c226240e8fdf240fa33f9f6c48461be27/pkgbuilds/nvidia-open-dkms/0003-set-oled-edp-brightness-over-aux.patch";
       hash = "sha256-ghB5sNOiS1fqpxh3cEBPrrpQtC3r5Bh+QyQCo1ag1WI=";
     };
     patch0004 = fetchurl {
-      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/c43e20d049889de9fbd0b720bf60e7b6bfdf98f5/pkgbuilds/nvidia-open-dkms/0004-drive-both-displays-of-a-dock-on-one-n1x-usb4-port.patch";
+      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/1708538c226240e8fdf240fa33f9f6c48461be27/pkgbuilds/nvidia-open-dkms/0004-drive-both-displays-of-a-dock-on-one-n1x-usb4-port.patch";
       hash = "sha256-nJJEojaPsTsX268W+8kuEH3VF7ji/XyA7tNhs0+AFWQ=";
     };
     patch0005 = fetchurl {
-      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/c43e20d049889de9fbd0b720bf60e7b6bfdf98f5/pkgbuilds/nvidia-open-dkms/0005-retrain-the-link-after-the-sink-was-unplugged.patch";
+      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/1708538c226240e8fdf240fa33f9f6c48461be27/pkgbuilds/nvidia-open-dkms/0005-retrain-the-link-after-the-sink-was-unplugged.patch";
       hash = "sha256-bcaroKW0OJA5dYVB0BiWGjpPtc2MhEaplNHIVEJy0Ew=";
     };
     patch0006 = fetchurl {
-      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/c43e20d049889de9fbd0b720bf60e7b6bfdf98f5/pkgbuilds/nvidia-open-dkms/0006-set-a-mode-afresh-on-a-sink-that-comes-back-through-a-usb4-tunnel.patch";
+      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/1708538c226240e8fdf240fa33f9f6c48461be27/pkgbuilds/nvidia-open-dkms/0006-set-a-mode-afresh-on-a-sink-that-comes-back-through-a-usb4-tunnel.patch";
       hash = "sha256-cRrcfdOiCUe9TW/G2iXLsCkXzNa4+DzVDci6ygR+MXE=";
     };
     patch0007 = fetchurl {
-      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/c43e20d049889de9fbd0b720bf60e7b6bfdf98f5/pkgbuilds/nvidia-open-dkms/0007-train-a-tunnelled-link-again-when-the-sink-cannot-decode-it.patch";
+      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/1708538c226240e8fdf240fa33f9f6c48461be27/pkgbuilds/nvidia-open-dkms/0007-train-a-tunnelled-link-again-when-the-sink-cannot-decode-it.patch";
       hash = "sha256-rlcwzPSVhUutfz90Wb4et722s4t0/LsTNFHPFR+6wUs=";
     };
     patch0009 = fetchurl {
-      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/c43e20d049889de9fbd0b720bf60e7b6bfdf98f5/pkgbuilds/nvidia-open-dkms/0009-report-usb-c-connectors-as-displayport.patch";
+      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/1708538c226240e8fdf240fa33f9f6c48461be27/pkgbuilds/nvidia-open-dkms/0009-report-usb-c-connectors-as-displayport.patch";
       hash = "sha256-2JvxB7FTvo4MQnqul8AJW/maWuigxnVl5PPKtKFaPqY=";
     };
     patch0010 = fetchurl {
-      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/c43e20d049889de9fbd0b720bf60e7b6bfdf98f5/pkgbuilds/nvidia-open-dkms/0010-allow-suspend-on-gb20b.patch";
+      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/1708538c226240e8fdf240fa33f9f6c48461be27/pkgbuilds/nvidia-open-dkms/0010-allow-suspend-on-gb20b.patch";
       hash = "sha256-87LfsLxShWJgclWfaix5psZYoUOtIAwXrVnpXCuBGg8=";
     };
     patch0011 = fetchurl {
-      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/c43e20d049889de9fbd0b720bf60e7b6bfdf98f5/pkgbuilds/nvidia-open-dkms/0011-publish-display-events-without-waiting-for-drm-locks.patch";
+      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/1708538c226240e8fdf240fa33f9f6c48461be27/pkgbuilds/nvidia-open-dkms/0011-publish-display-events-without-waiting-for-drm-locks.patch";
       hash = "sha256-TohH2bzZP0P/q75xblJEmF78IvnUiVeFs1ldAAeEGXA=";
     };
     patch0012 = fetchurl {
+      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/1708538c226240e8fdf240fa33f9f6c48461be27/pkgbuilds/nvidia-open-dkms/0012-fix-dsc-correct-rc-parameter-tables-vesa-dsc-1.1.patch";
+      hash = "sha256-Q7s2G03kFSJE6z3CEkr9FQa/gTdYqjA0Tcd1IeryjPc=";
+    };
+    patch0013 = fetchurl {
+      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/1708538c226240e8fdf240fa33f9f6c48461be27/pkgbuilds/nvidia-open-dkms/0013-fix-dp-add-bigscreen-beyond-vr-headset-war.patch";
+      hash = "sha256-d/UmB0B/2TEcaiC4thnULY0SfewosciO1FvdvyELRQM=";
+    };
+    patch0014 = fetchurl {
+      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/1708538c226240e8fdf240fa33f9f6c48461be27/pkgbuilds/nvidia-open-dkms/0014-fix-rmapi-insert-dma-mapping-before-devmemorytable.patch";
+      hash = "sha256-pgOYvEjakdQxkCeKu7c7aytJueJIcHkEh+EwHGtmmJw=";
+    };
+    patch0015 = fetchurl {
+      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/1708538c226240e8fdf240fa33f9f6c48461be27/pkgbuilds/nvidia-open-dkms/0015-nvidia-drm-check-sync-file-create-for-null.patch";
+      hash = "sha256-c6psLdK2A4ooY+qNjU3P7P+bMFVt55maz6Gbg0yyNss=";
+    };
+    patch0016 = fetchurl {
+      url = "https://raw.githubusercontent.com/omacom/omarchy-pkgs/1708538c226240e8fdf240fa33f9f6c48461be27/pkgbuilds/nvidia-open-dkms/0016-nvidia-drm-allow-vmalloc-fallback-atomic-state.patch";
+      hash = "sha256-O44AHah2rmRCGA93B079MiUJojUkjSaueSHPvmmS7SA=";
+    };
+    # teo-casares combined SLU RTD3 patch (previously misnamed patch0012).
+    patchTeoSurfaceUltra = fetchurl {
       url = "https://raw.githubusercontent.com/teo-casares/omarchy-pkgs/41111a7513ed/hardware/surface-ultra/kernel/combined/nvidia.patch";
       hash = "sha256-DpHW+Lz3CsaScw5Ut8oByP8UbJ9dwaizI5Ybv5jHg1I=";
     };
@@ -121,6 +142,11 @@ in
       "patch0010"
       "patch0011"
       "patch0012"
+      "patch0013"
+      "patch0014"
+      "patch0015"
+      "patch0016"
+      "patchTeoSurfaceUltra"
     ];
   };
 
@@ -135,7 +161,7 @@ in
   surface-ultra-misc = fetchFromGitHub {
     owner = "ikegam";
     repo = "surface-ultra-misc";
-    rev = "48f05294479024a3b8d7701f0b0129db6d790cc2";
-    hash = "sha256-fAzThFTKFVBpJTCe6o2wjmmZfCkAF1nYuKW8Fnk6hhU=";
+    rev = "f8fc1d091167749fde6354356d000700e6f0701e";
+    hash = "sha256-i1JYbP5tamqkyMrBKrqWKmDfMBH5XO0yuxT/wRCYfSg=";
   };
 }

@@ -1,0 +1,373 @@
+diff -r a/kernel-open/nvidia-modeset/nvidia-modeset-linux.c b/kernel-open/nvidia-modeset/nvidia-modeset-linux.c
+--- a/kernel-open/nvidia-modeset/nvidia-modeset-linux.c	2026-12-22 18:51:55.718786532 -0600
++++ b/kernel-open/nvidia-modeset/nvidia-modeset-linux.c	2026-12-22 20:07:15.150449634 -0600
+@@ -132,6 +132,16 @@
+ static bool enhanced_pcon_support = false;
+ module_param_named(enhanced_pcon_support, enhanced_pcon_support, bool, 0444);
+ 
++MODULE_PARM_DESC(enable_panel_replay,
++                 "Experimental: enable Panel Replay on internal eDP panels");
++static bool enable_panel_replay = false;
++module_param_named(enable_panel_replay, enable_panel_replay, bool, 0444);
++
++MODULE_PARM_DESC(enable_psr,
++                 "Experimental: enable PSR on internal eDP panels");
++static bool enable_psr = false;
++module_param_named(enable_psr, enable_psr, bool, 0444);
++
+ /* Fail allocating the RM core channel for NVKMS using the i-th method (see
+  * FailAllocCoreChannelMethod). Failures not using the i-th method are ignored. */
+ MODULE_PARM_DESC(fail_alloc_core_channel, "Control testing for hardware core channel allocation failure");
+@@ -297,6 +307,16 @@
+     return debug != 0;
+ }
+ 
++NvBool nvkms_enable_panel_replay(void)
++{
++    return enable_panel_replay;
++}
++
++NvBool nvkms_enable_psr(void)
++{
++    return enable_psr;
++}
++
+ NvBool nvkms_kernel_supports_syncpts(void)
+ {
+ /*
+diff -r a/kernel-open/nvidia-modeset/nvidia-modeset-os-interface.h b/kernel-open/nvidia-modeset/nvidia-modeset-os-interface.h
+--- a/kernel-open/nvidia-modeset/nvidia-modeset-os-interface.h	2026-12-22 18:51:55.728786569 -0600
++++ b/kernel-open/nvidia-modeset/nvidia-modeset-os-interface.h	2026-12-22 19:38:55.885989289 -0600
+@@ -130,6 +130,8 @@
+ NvBool nvkms_enable_overlay_layers(void);
+ NvBool nvkms_opportunistic_flip_sync(void);
+ NvBool nvkms_debug_logging(void);
++NvBool nvkms_enable_panel_replay(void);
++NvBool nvkms_enable_psr(void);
+ void nvkms_extcon_report_hdmi(NvBool state);
+ void nvkms_extcon_report_hdmi_audio(NvBool state);
+ 
+diff -r a/src/nvidia-modeset/include/dp/nvdp-connector.h b/src/nvidia-modeset/include/dp/nvdp-connector.h
+--- a/src/nvidia-modeset/include/dp/nvdp-connector.h	2026-12-22 20:36:53.886556961 -0600
++++ b/src/nvidia-modeset/include/dp/nvdp-connector.h	2026-12-22 21:18:41.317151352 -0600
+@@ -73,6 +73,11 @@
+ void nvDPPostSetMode(NVDPLibConnectorPtr pDpLibConnector,
+                      const NVEvoModesetUpdateState *pModesetUpdateState);
+ 
++void nvDPEnablePsrPr(NVDPLibConnectorPtr pDpLibConnector);
++void nvDPDisablePsrPr(NVDPLibConnectorPtr pDpLibConnector);
++NvBool nvDPIsPanelReplaySupported(NVDPLibConnectorPtr pDpLibConnector);
++NvBool nvDPIsPsrSupported(NVDPLibConnectorPtr pDpLibConnector);
++
+ void nvDPPause(NVDPLibConnectorPtr pNVDpLibConnector);
+ 
+ NvBool nvDPResume(NVDPLibConnectorPtr pNVDpLibConnector, NvBool plugged);
+diff -r a/src/nvidia-modeset/os-interface/include/nvidia-modeset-os-interface.h b/src/nvidia-modeset/os-interface/include/nvidia-modeset-os-interface.h
+--- a/src/nvidia-modeset/os-interface/include/nvidia-modeset-os-interface.h	2026-12-22 18:51:55.728786569 -0600
++++ b/src/nvidia-modeset/os-interface/include/nvidia-modeset-os-interface.h	2026-12-22 19:38:55.885989289 -0600
+@@ -130,6 +130,8 @@
+ NvBool nvkms_enable_overlay_layers(void);
+ NvBool nvkms_opportunistic_flip_sync(void);
+ NvBool nvkms_debug_logging(void);
++NvBool nvkms_enable_panel_replay(void);
++NvBool nvkms_enable_psr(void);
+ void nvkms_extcon_report_hdmi(NvBool state);
+ void nvkms_extcon_report_hdmi_audio(NvBool state);
+ 
+diff -r a/src/nvidia-modeset/src/dp/nvdp-connector.cpp b/src/nvidia-modeset/src/dp/nvdp-connector.cpp
+--- a/src/nvidia-modeset/src/dp/nvdp-connector.cpp	2026-12-22 18:51:55.728786569 -0600
++++ b/src/nvidia-modeset/src/dp/nvdp-connector.cpp	2026-12-22 21:29:24.550631880 -0600
+@@ -845,6 +845,94 @@
+     pDpLibConnector->headMask &= ~NVBIT(head);
+ }
+ 
++static void nvDPConfigurePsrPr(NVDPLibConnectorPtr pDpLibConnector,
++                               NvBool enable)
++{
++    const NVConnectorEvoRec *pConnectorEvo;
++    const NVDispEvoRec *pDispEvo;
++    DisplayPort::Connector *connector;
++
++    if (pDpLibConnector == NULL) {
++        return;
++    }
++    pConnectorEvo = pDpLibConnector->pConnectorEvo;
++    if (!nvConnectorIsInternal(pConnectorEvo)) {
++        return;
++    }
++    pDispEvo = pConnectorEvo->pDispEvo;
++    connector = pDpLibConnector->connector;
++    if (connector == NULL) {
++        return;
++    }
++
++    for (DisplayPort::Device *dev = NULL;
++         (dev = connector->enumDevices(dev)) != NULL; ) {
++        bool prEnabled = false;
++
++        if (nvkms_enable_panel_replay() &&
++            dev->isPanelReplaySupported()) {
++            panelReplayConfig prcfg = { };
++            DisplayPort::LinkConfiguration linkConfig =
++                connector->getActiveLinkConfig();
++
++            if (enable && !linkConfig.bEnableFEC) {
++                nvEvoLogDisp(pDispEvo, EVO_LOG_WARN,
++                             "DP: Panel Replay requires FEC; not enabling");
++            } else {
++                prcfg.enablePanelReplay = enable ? true : false;
++                if (enable) {
++                    prcfg.bEnableCrcWithPr = true;
++                    prcfg.bHpdOnSdpUncorrectableError = true;
++                    prcfg.bHpdOnRfbStorageErrors = true;
++                    prcfg.bHpdOnRfbActiveFrameCrcError = true;
++                    prcfg.bEnableSelectiveUpdate =
++                        dev->isSelectiveUpdateSupported();
++                    prcfg.bSuRegionEarlyTpEnable =
++                        dev->isEarlyRegionTpSupported();
++                }
++                if (dev->setPanelReplayConfig(prcfg)) {
++                    nvEvoLogDisp(pDispEvo, EVO_LOG_INFO,
++                                 "DP: %s Panel Replay on internal panel",
++                                 enable ? "enabled" : "disabled");
++                    prEnabled = enable;
++                } else {
++                    nvEvoLogDisp(pDispEvo, EVO_LOG_WARN,
++                                 "DP: failed to %s Panel Replay",
++                                 enable ? "enable" : "disable");
++                }
++            }
++        }
++
++        if (nvkms_enable_psr() && !prEnabled) {
++            vesaPsrSinkCaps psrCaps = { };
++            vesaPsrConfig psrcfg = { };
++
++            connector->readPsrCapabilities(&psrCaps);
++            if (enable && psrCaps.psrVersion == 0) {
++                nvEvoLogDisp(pDispEvo, EVO_LOG_WARN,
++                             "DP: PSR not advertised by internal panel");
++                continue;
++            }
++            if (enable) {
++                psrcfg.psrCfgEnable = 1;
++                psrcfg.srcTxEnabledInPsrActive = 1;
++                psrcfg.enablePsr2 = (psrCaps.psrVersion >= 2) ? 1 : 0;
++                psrcfg.enableHpdIrqOnCrcMismatch = 1;
++            }
++            if (connector->updatePsrConfiguration(psrcfg)) {
++                nvEvoLogDisp(pDispEvo, EVO_LOG_INFO,
++                             "DP: %s PSR on internal panel",
++                             enable ? "enabled" : "disabled");
++            } else {
++                nvEvoLogDisp(pDispEvo, EVO_LOG_WARN,
++                             "DP: failed to %s PSR",
++                             enable ? "enable" : "disable");
++            }
++        }
++    }
++
++}
++
+ /*
+  * Handles DP stream programming requires to be done before committing MODESET
+  * update. The function should be called for each of affected(change in
+@@ -882,6 +970,69 @@
+     }
+ 
+     connector->dpPreModeset(preModesetParams);
++
++    if ((newHeadMask & ~oldHeadMask) != 0x0) {
++        nvDPConfigurePsrPr(pDpLibConnector, TRUE);
++    } else if ((oldHeadMask & ~newHeadMask) != 0x0) {
++        nvDPConfigurePsrPr(pDpLibConnector, FALSE);
++    }
++}
++
++
++void nvDPEnablePsrPr(NVDPLibConnectorPtr pDpLibConnector)
++{
++    nvDPConfigurePsrPr(pDpLibConnector, TRUE);
++}
++
++void nvDPDisablePsrPr(NVDPLibConnectorPtr pDpLibConnector)
++{
++    nvDPConfigurePsrPr(pDpLibConnector, FALSE);
++}
++
++NvBool nvDPIsPanelReplaySupported(NVDPLibConnectorPtr pDpLibConnector)
++{
++    const NVConnectorEvoRec *pConnectorEvo;
++    DisplayPort::Connector *connector;
++
++    if (pDpLibConnector == NULL) {
++        return FALSE;
++    }
++    pConnectorEvo = pDpLibConnector->pConnectorEvo;
++    if (!nvConnectorIsInternal(pConnectorEvo)) {
++        return FALSE;
++    }
++    connector = pDpLibConnector->connector;
++    if (connector == NULL) {
++        return FALSE;
++    }
++    for (DisplayPort::Device *dev = NULL;
++         (dev = connector->enumDevices(dev)) != NULL; ) {
++        if (dev->isPanelReplaySupported()) {
++            return TRUE;
++        }
++    }
++    return FALSE;
++}
++
++NvBool nvDPIsPsrSupported(NVDPLibConnectorPtr pDpLibConnector)
++{
++    const NVConnectorEvoRec *pConnectorEvo;
++    DisplayPort::Connector *connector;
++    vesaPsrSinkCaps psrCaps = { };
++
++    if (pDpLibConnector == NULL) {
++        return FALSE;
++    }
++    pConnectorEvo = pDpLibConnector->pConnectorEvo;
++    if (!nvConnectorIsInternal(pConnectorEvo)) {
++        return FALSE;
++    }
++    connector = pDpLibConnector->connector;
++    if (connector == NULL) {
++        return FALSE;
++    }
++    connector->readPsrCapabilities(&psrCaps);
++    return (psrCaps.psrVersion != 0) ? TRUE : FALSE;
+ }
+ 
+ /*
+@@ -930,6 +1081,7 @@
+             }
+         }
+     }
++
+ }
+ 
+ void nvDPPause(NVDPLibConnectorPtr pNVDpLibConnector)
+diff -r a/src/nvidia-modeset/src/dp/nvdp-device.cpp b/src/nvidia-modeset/src/dp/nvdp-device.cpp
+--- a/src/nvidia-modeset/src/dp/nvdp-device.cpp	2026-12-22 20:36:53.886556961 -0600
++++ b/src/nvidia-modeset/src/dp/nvdp-device.cpp	2026-12-22 21:18:41.317151352 -0600
+@@ -22,6 +22,7 @@
+  */
+ 
+ #include "dp/nvdp-device.h"
++#include "dp/nvdp-connector.h"
+ #include "nvdp-connector-event-sink.hpp"
+ #include "dp/nvdp-connector-event-sink.h"
+ 
+@@ -45,7 +46,13 @@
+     DisplayPort::Device *device = pDpyEvo->dp.pDpLibDevice->device;
+ 
+     nvRMSyncEvoChannel(pDevEvo, pDevEvo->core, __LINE__);
++    if (!on && pDpyEvo->pConnectorEvo->pDpLibConnector != NULL) {
++        nvDPDisablePsrPr(pDpyEvo->pConnectorEvo->pDpLibConnector);
++    }
+     device->setPanelPowerParams(on, on);
++    if (on && pDpyEvo->pConnectorEvo->pDpLibConnector != NULL) {
++        nvDPEnablePsrPr(pDpyEvo->pConnectorEvo->pDpLibConnector);
++    }
+ 
+     /*
+      * WAR: Some monitors clear the MSA_TIMING_PAR_IGNORE_EN bit in the
+diff -r a/src/nvidia-modeset/src/nvkms-evo.c b/src/nvidia-modeset/src/nvkms-evo.c
+--- a/src/nvidia-modeset/src/nvkms-evo.c	2026-12-22 19:32:29.243784900 -0600
++++ b/src/nvidia-modeset/src/nvkms-evo.c	2026-12-22 21:18:41.317151352 -0600
+@@ -998,8 +998,35 @@
+ 
+     if (pTimings->protocol == NVKMS_PROTOCOL_SOR_DP_A ||
+         pTimings->protocol == NVKMS_PROTOCOL_SOR_DP_B) {
++        const NVConnectorEvoRec *pConnectorEvo = pHeadState->pConnectorEvo;
++        NVDPLibConnectorPtr pDpLibConnector =
++            (pConnectorEvo != NULL) ? pConnectorEvo->pDpLibConnector : NULL;
+         DPSDP_DP_VSC_SDP_DESCRIPTOR sdp = { };
++
+         nvConstructDpVscSdp(pInfoFrame, pDpyColor, &sdp);
++        if (nvkms_enable_panel_replay() &&
++            nvDPIsPanelReplaySupported(pDpLibConnector)) {
++            const NvU16 width = nvEvoVisibleWidth(pTimings);
++            const NvU16 height = nvEvoVisibleHeight(pTimings);
++
++            sdp.hb.revisionNumber = SDP_VSC_REVNUM_STEREO_PR;
++            sdp.hb.numValidDataBytes = SDP_VSC_VALID_DATA_BYTES_PR;
++            sdp.dataSize = SDP_VSC_VALID_DATA_BYTES_PR;
++            sdp.db.psrState = 1;    /* PR_STATE */
++            sdp.db.psrSuValid = 1;  /* SU_COORDINATES_VALID */
++            sdp.db.db8 = 0;
++            sdp.db.db9 = 0;
++            sdp.db.db10 = width & 0xff;
++            sdp.db.db11 = width >> 8;
++            sdp.db.db12 = 0;
++            sdp.db.db13 = 0;
++            sdp.db.db14 = height & 0xff;
++            sdp.db.db15 = height >> 8;
++        } else if (nvkms_enable_psr() &&
++                   nvDPIsPsrSupported(pDpLibConnector)) {
++            sdp.db.psrState = 1;
++            sdp.db.psrUpdateRfb = 1;
++        }
+         pDevEvo->hal->SetDpVscSdp(pDispEvo, head, &sdp, updateState);
+     } else {
+         pDevEvo->hal->SetDpVscSdp(pDispEvo, head, NULL /* pVscSdp */,
+diff -r a/src/nvidia-modeset/src/nvkms-evo4.c b/src/nvidia-modeset/src/nvkms-evo4.c
+--- a/src/nvidia-modeset/src/nvkms-evo4.c	2026-12-22 18:53:17.559089542 -0600
++++ b/src/nvidia-modeset/src/nvkms-evo4.c	2026-12-22 21:23:37.288699321 -0600
+@@ -37,6 +37,7 @@
+ #include "nvkms-prealloc.h"
+ #include "nv-float.h"
+ #include "nvkms-dpy.h"
++#include "dp/nvdp-connector.h"
+ #include "nvkms-vrr.h"
+ #include "nvkms-sync.h"
+ #include <class/clc37dcrcnotif.h> // NVC37D_NOTIFIER_CRC
+@@ -2688,10 +2689,41 @@
+     }
+ 
+     nvDmaSetStartEvoMethod(pChannel, NVCA7D_HEAD_SET_VSC_SDP_CTRL(head), 1);
+-    nvDmaSetEvoMethodData(pChannel,
+-        (DRF_DEF(CA7D, _HEAD_SET_VSC_SDP_CTRL, _ENABLE, _ENABLE) |
+-         DRF_DEF(CA7D, _HEAD_SET_VSC_SDP_CTRL, _MODE, _PSR1) |
+-         DRF_DEF(CA7D, _HEAD_SET_VSC_SDP_CTRL, _LOCATION, _VSYNC)));
++    {
++        NvU32 vscCtrl =
++            (DRF_DEF(CA7D, _HEAD_SET_VSC_SDP_CTRL, _ENABLE, _ENABLE) |
++             DRF_DEF(CA7D, _HEAD_SET_VSC_SDP_CTRL, _LOCATION, _VSYNC));
++        const NVConnectorEvoRec *pConnectorEvo =
++            pDispEvo->headState[head].pConnectorEvo;
++        NVDPLibConnectorPtr pDpLibConnector =
++            (pConnectorEvo != NULL) ? pConnectorEvo->pDpLibConnector : NULL;
++
++        if (nvkms_enable_panel_replay() &&
++            nvDPIsPanelReplaySupported(pDpLibConnector)) {
++            nvDmaSetStartEvoMethod(pChannel,
++                NVCA7D_HEAD_SET_DISPLAY_RATE(head), 1);
++            nvDmaSetEvoMethodData(pChannel,
++                DRF_DEF(CA7D, _HEAD_SET_DISPLAY_RATE, _RUN_MODE,
++                        _ONE_SHOT_SELF_REFRESH));
++            vscCtrl |=
++                DRF_DEF(CA7D, _HEAD_SET_VSC_SDP_CTRL, _MODE, _PANEL_REPLAY) |
++                DRF_DEF(CA7D, _HEAD_SET_VSC_SDP_CTRL, _SELF_REFRESH, _ENABLE);
++        } else if (nvkms_enable_psr() &&
++                   nvDPIsPsrSupported(pDpLibConnector)) {
++            nvDmaSetStartEvoMethod(pChannel,
++                NVCA7D_HEAD_SET_DISPLAY_RATE(head), 1);
++            nvDmaSetEvoMethodData(pChannel,
++                DRF_DEF(CA7D, _HEAD_SET_DISPLAY_RATE, _RUN_MODE,
++                        _ONE_SHOT_SELF_REFRESH));
++            vscCtrl |=
++                DRF_DEF(CA7D, _HEAD_SET_VSC_SDP_CTRL, _MODE, _PSR1) |
++                DRF_DEF(CA7D, _HEAD_SET_VSC_SDP_CTRL, _SELF_REFRESH, _ENABLE);
++        } else {
++            vscCtrl |=
++                DRF_DEF(CA7D, _HEAD_SET_VSC_SDP_CTRL, _MODE, _PSR1);
++        }
++        nvDmaSetEvoMethodData(pChannel, vscCtrl);
++    }
+ 
+     nvDmaSetStartEvoMethod(pChannel, NVCA7D_HEAD_SET_VSC_SDP_HEADER(head), 1);
+     nvDmaSetEvoMethodData(pChannel,
