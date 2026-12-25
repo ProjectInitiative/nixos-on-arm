@@ -1,0 +1,84 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kyle Petryszak <6314611+ProjectInitiative@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 12:25:00 -0600
+Subject: [PATCH] PCI: mtk-pwrap: add runtime toggles for root-port SCMI_COM_IDLE
+
+Add two writable (0644) module parameters to power_wrap_drv:
+  - rp_com_idle    (default true): master enable for root-port SCMI_COM_IDLE
+  - rp_com_idle_d0 (default false): allow SCMI_COM_IDLE while port is in D0
+
+Defaulting rp_com_idle_d0 to false skips PCI9.RP0_ (MT7925 Wi-Fi 7, stays in
+D0), which triggered mac80211 RX warnings and overnight status=Full suspend
+crashes, while keeping PCI6.RP0_ (Realtek SD, D3cold) enabled.
+---
+ drivers/pci/pci-mtk-pwrap.c                  |  3 ++-
+ drivers/soc/mediatek/power_wrap/power_wrap.c | 19 +++++++++++++++++++
+ include/linux/soc/mediatek/mtk-pwrap.h       | 11 +++++++++++
+ 3 files changed, 32 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/pci/pci-mtk-pwrap.c b/drivers/pci/pci-mtk-pwrap.c
+--- a/drivers/pci/pci-mtk-pwrap.c
++++ b/drivers/pci/pci-mtk-pwrap.c
+@@ -370,6 +370,7 @@ void mtk_pci_pwrap_suspend_noirq(struct pci_dev *pdev)
+ 	mutex_lock(&mtk_pci_pwrap_lock);
+ 	port = mtk_pci_pwrap_find_port_locked(pdev);
+-	if (port && port->rp_ctrl && port->rp_com_idle_mode && !port->com_idle) {
++	if (port && port->rp_ctrl && port->rp_com_idle_mode && !port->com_idle &&
++	    mtk_pwrap_rp_com_idle_allowed(pdev->current_state == PCI_D0)) {
+ 		ret = mtk_pwrap_com_idle(port->rp_ctrl, 0);
+ 		if (ret)
+ 			dev_warn(&pdev->dev, "pwrap com_idle failed for %s: %d\n",
+diff --git a/drivers/soc/mediatek/power_wrap/power_wrap.c b/drivers/soc/mediatek/power_wrap/power_wrap.c
+--- a/drivers/soc/mediatek/power_wrap/power_wrap.c
++++ b/drivers/soc/mediatek/power_wrap/power_wrap.c
+@@ -140,6 +140,14 @@ static bool send_pssr = true;
+ module_param(send_pssr, bool, 0444);
+ MODULE_PARM_DESC(send_pssr, "Evaluate PEPD.PSSR and send its 6-word SCMI init message (default: true)");
+ 
++static bool rp_com_idle = true;
++module_param(rp_com_idle, bool, 0644);
++MODULE_PARM_DESC(rp_com_idle, "Enable root-port SCMI_COM_IDLE on s2idle (default: true)");
++
++static bool rp_com_idle_d0;
++module_param(rp_com_idle_d0, bool, 0644);
++MODULE_PARM_DESC(rp_com_idle_d0, "Allow root-port SCMI_COM_IDLE while port is in D0, e.g. Wi-Fi PCI9.RP0_ (default: false)");
++
+ static int usb4_release_param_set(const char *val,
+ 				  const struct kernel_param *kp)
+ {
+@@ -475,6 +483,12 @@ bool mtk_pwrap_dev_supports_d3(void *dev_ctrl)
+ }
+ EXPORT_SYMBOL_GPL(mtk_pwrap_dev_supports_d3);
+ 
++bool mtk_pwrap_rp_com_idle_allowed(bool in_d0)
++{
++	return rp_com_idle && (!in_d0 || rp_com_idle_d0);
++}
++EXPORT_SYMBOL_GPL(mtk_pwrap_rp_com_idle_allowed);
++
+ static int pwrap_config_resource(struct platform_device *pdev, kernel_ulong_t driver_data)
+ {
+ 	enum mtk_pwrap_type type;
+diff --git a/include/linux/soc/mediatek/mtk-pwrap.h b/include/linux/soc/mediatek/mtk-pwrap.h
+--- a/include/linux/soc/mediatek/mtk-pwrap.h
++++ b/include/linux/soc/mediatek/mtk-pwrap.h
+@@ -80,6 +80,7 @@ bool mtk_pwrap_usb4_released(void);
+ bool mtk_pwrap_dev_supports_state_control(void *dev_ctrl);
+ bool mtk_pwrap_dev_supports_com_idle(void *dev_ctrl);
+ bool mtk_pwrap_dev_supports_d3(void *dev_ctrl);
++bool mtk_pwrap_rp_com_idle_allowed(bool in_d0);
+ #else
+ static inline int mtk_send_power_control_req(struct _power_cntrl_request *pwrctlreq)
+ {
+@@ -140,6 +141,11 @@ static inline bool mtk_pwrap_dev_supports_d3(void *dev_ctrl)
+ {
+ 	return false;
+ }
++
++static inline bool mtk_pwrap_rp_com_idle_allowed(bool in_d0)
++{
++	return false;
++}
+ #endif /* CONFIG_MTK_POWER_WRAP */
+ 
+ #endif

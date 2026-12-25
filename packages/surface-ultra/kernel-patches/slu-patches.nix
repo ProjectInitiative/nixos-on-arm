@@ -184,6 +184,14 @@ let
       enable = enableMt8901Platform;
       comment = "PCI: mtk-pwrap: send dev_suspend/dev_resume for root ports with D3 constraints (PCIB.RP0_, PCIC.RP0_, PCID.RP0_)";
     };
+    "0051-power-wrap-psci-osi.patch" = {
+      enable = false;
+      comment = "power_wrap: opt-in psci_set_osi_mode(true) + 0x12FF00=OSI; disabled pending hierarchical ACPI-to-genpd OSI support (flat acpi/processor_idle rejects CLU/PKG/DRIPS under OSI)";
+    };
+    "0052-pci-mtk-pwrap-com-idle-param.patch" = {
+      enable = enableMt8901Platform;
+      comment = "PCI: mtk-pwrap: add runtime-writable rp_com_idle and rp_com_idle_d0 module params to isolate PCI9.RP0_ (Wi-Fi) from PCI6.RP0_ (SD)";
+    };
     "0003-surface_aggregator_registry-MSHW0733.patch" = {
       enable = !enableMt8901Platform;
       comment = "SSAM platform hub entry for Surface Laptop Ultra (battery + AC); disabled until the NVDA0240 transport is integrated";

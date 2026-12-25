@@ -1,0 +1,97 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kyle Petryszak <6314611+ProjectInitiative@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 23:41:00 -0600
+Subject: [PATCH] soc: mediatek: power_wrap: add opt-in psci_osi mode + 0x12FF00 flag
+
+Windows nvpep.sys writes 0x004F5349 ("OSI") to raw physical address 0x12FF00
+(CpuIdle\SuspendMode) right next to DVFSRC (0x12FC00 = 1). Testing the SYSRAM
+write alone on Linux caused s2idle to bounce immediately (96x "Timekeeping
+suspended for 0.000 seconds") because Linux's ACPI processor_idle stays in PSCI
+Platform-Coordinated (PC) mode unless psci_set_osi_mode(true) is called.
+
+Add an opt-in module param power_wrap_drv.psci_osi (default false). When true
+on MT8901, verify psci_has_osi_support(), call psci_set_osi_mode(true), and
+only on success write 0x004F5349 to 0x12FF00.
+---
+ drivers/soc/mediatek/power_wrap/power_wrap.c | 37 ++++++++++++++++++++
+ 1 file changed, 37 insertions(+)
+
+diff --git a/drivers/soc/mediatek/power_wrap/power_wrap.c b/drivers/soc/mediatek/power_wrap/power_wrap.c
+--- a/drivers/soc/mediatek/power_wrap/power_wrap.c
++++ b/drivers/soc/mediatek/power_wrap/power_wrap.c
+@@ -11,11 +11,16 @@
+ #include <linux/notifier.h>
+ #include <linux/platform_device.h>
+ #include <linux/printk.h>
++#include <linux/psci.h>
+ #include <linux/slab.h>
+ #include <linux/suspend.h>
+ 
+ #include "power_wrap.h"
+ 
++#define PWRAP_SUSPEND_MODE_FLAG_ADDR	0x12FF00
++#define PWRAP_SUSPEND_MODE_FLAG_LEN	0x4
++#define PWRAP_SUSPEND_MODE_FLAG_VAL	0x004F5349 /* "OSI" */
++
+ /*
+  *	ACPI _DSM UUID for DPM
+  *	(64B66B51-38F7-3391-C689-4FA2109179AB)
+@@ -140,6 +145,10 @@ static bool send_pssr = true;
+ module_param(send_pssr, bool, 0444);
+ MODULE_PARM_DESC(send_pssr, "Evaluate PEPD.PSSR and send its 6-word SCMI init message (default: true)");
+ 
++static bool psci_osi;
++module_param(psci_osi, bool, 0444);
++MODULE_PARM_DESC(psci_osi, "Enable PSCI OSI suspend mode and write 0x12FF00=OSI on MT8901 (default: false)");
++
+ static int usb4_release_param_set(const char *val,
+ 				  const struct kernel_param *kp)
+ {
+@@ -705,6 +714,37 @@ static void pwrap_send_pssr(struct device *dev)
+ 	kfree(out.pointer);
+ }
+ 
++static void pwrap_enable_psci_osi(struct device *dev)
++{
++	void __iomem *vaddr;
++	int ret;
++
++	if (!psci_osi)
++		return;
++
++	if (!psci_has_osi_support()) {
++		dev_info(dev, "PSCI OSI: not advertised by firmware, skipping\n");
++		return;
++	}
++
++	ret = psci_set_osi_mode(true);
++	if (ret) {
++		dev_warn(dev, "PSCI OSI: psci_set_osi_mode(true) failed: %d\n", ret);
++		return;
++	}
++
++	vaddr = ioremap(PWRAP_SUSPEND_MODE_FLAG_ADDR, PWRAP_SUSPEND_MODE_FLAG_LEN);
++	if (!vaddr) {
++		dev_warn(dev, "PSCI OSI: failed to map 0x%x\n", PWRAP_SUSPEND_MODE_FLAG_ADDR);
++		return;
++	}
++
++	writel(PWRAP_SUSPEND_MODE_FLAG_VAL, vaddr);
++	iounmap(vaddr);
++	dev_info(dev, "PSCI OSI: enabled (psci_set_osi_mode=0, 0x%x=0x%x)\n",
++		 PWRAP_SUSPEND_MODE_FLAG_ADDR, PWRAP_SUSPEND_MODE_FLAG_VAL);
++}
++
+ /**
+  * pwrap_usb4_arm_release() - Arm the one-shot USB4 release for the next probe
+  *
+@@ -1007,6 +1047,9 @@ static int mtk_pwrap_probe(struct platform_device *pdev)
+ 	if (priv->plid == PWRAP_PLID_MT8901)
+ 		pwrap_send_pssr(dev);
+ 
++	if (priv->plid == PWRAP_PLID_MT8901)
++		pwrap_enable_psci_osi(dev);
++
+ 	/*
+ 	 * The sysfs nodes are debug/test hooks. Their creation must not fail
+ 	 * probe or disable the driver, so log a warning and continue if the
