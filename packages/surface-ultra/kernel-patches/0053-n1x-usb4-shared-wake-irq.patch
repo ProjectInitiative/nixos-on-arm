@@ -1,0 +1,208 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kyle Pzak <kylepzak@local>
+Date: Mon, 28 Dec 2026 08:30:00 -0600
+Subject: [PATCH] n1x: share USB4/xHCI SharedAndWake IRQ for runtime PM wake
+
+On N1x (Surface Laptop Ultra DSDT), each USB4 host router (\_SB_.UBF[0-2],
+NVDA8100:0[0-2]) declares a second interrupt resource marked SharedAndWake
+that is shared with its paired USB-C xHCI controller (\_SB_.USB[0-2],
+NVDA8000:0[0-2]):
+
+  Port 0: UBF0 / USB0 -> IRQ 0 = 0x2BF (703), wake IRQ 1 = 0x2BE (702)
+  Port 1: UBF1 / USB1 -> IRQ 0 = 0x2C2 (706), wake IRQ 1 = 0x2C1 (705)
+  Port 2: UBF2 / USB2 -> IRQ 0 = 0x2A7 (679), wake IRQ 1 = 0x2A6 (678)
+
+Switch the mtk_v2 xhci-plat wake IRQ registration to IRQF_SHARED (no
+IRQF_NO_AUTOEN, which manage.c rejects with IRQF_SHARED) +
+devm_pm_set_wake_irq(), and wire IRQ 1 in thunderbolt_platform with
+IRQF_SHARED | IRQF_ONESHOT | IRQF_NO_SUSPEND. When IRQ 1 is present,
+nhi_platform tracks runtime-suspend state with wake_armed, resumes the
+NHI synchronously from its threaded wake handler, logs the wake event for
+hardware verification, and stops calling pm_runtime_forbid().
+
+When IRQ 1 is absent (other ACPI0015 platforms), pm_runtime_forbid()
+behavior is unchanged.
+---
+--- a/drivers/thunderbolt/nhi_platform.c
++++ b/drivers/thunderbolt/nhi_platform.c
+@@ -14,6 +14,7 @@
+ #include <linux/module.h>
+ #include <linux/platform_device.h>
+ #include <linux/pm_runtime.h>
++#include <linux/pm_wakeirq.h>
+ #include <linux/slab.h>
+ #include <linux/soc/mediatek/mtk-pwrap.h>
+ 
+@@ -43,6 +44,8 @@
+  * @data: Platform specific handling
+  * @irq: The interrupt every ring is signalled through
+  * @irq_requested: @irq is currently requested
++ * @wake_irq: Optional shared wake interrupt (ACPI IRQ 1, SharedAndWake)
++ * @wake_armed: True while the host router is runtime suspended
+  * @pwrap: SSPM power control handle (NVIDIA N1x)
+  */
+ struct nhi_plat {
+@@ -50,6 +53,8 @@
+ 	const struct nhi_plat_data *data;
+ 	int irq;
+ 	bool irq_requested;
++	int wake_irq;
++	bool wake_armed;
+ 	void *pwrap;
+ };
+ 
+@@ -65,6 +70,28 @@
+ 	return nhi_handle_interrupts(nhi) ? IRQ_HANDLED : IRQ_NONE;
+ }
+ 
++static irqreturn_t nhi_plat_wake_irq_thread(int irq, void *data)
++{
++	struct nhi_plat *np = data;
++	struct device *dev = np->nhi.dev;
++	int ret;
++
++	if (!READ_ONCE(np->wake_armed))
++		return IRQ_NONE;
++
++	WRITE_ONCE(np->wake_armed, false);
++	dev_info_ratelimited(dev, "USB4 shared wake IRQ %d\n", irq);
++	if (irqd_is_wakeup_set(irq_get_irq_data(irq)))
++		pm_wakeup_event(dev, 0);
++
++	ret = pm_runtime_resume(dev);
++	if (ret < 0)
++		dev_warn_ratelimited(dev, "wake IRQ %d runtime resume failed: %d\n",
++				     irq, ret);
++
++	return IRQ_HANDLED;
++}
++
+ /*
+  * The interrupt is level-triggered and stays asserted until the notification
+  * registers are read, so keep it masked until the thread has read them.
+@@ -95,9 +122,27 @@
+ 	}
+ }
+ 
++static int nhi_plat_runtime_suspend(struct tb_nhi *nhi)
++{
++	struct nhi_plat *np = nhi_to_plat(nhi);
++
++	WRITE_ONCE(np->wake_armed, true);
++	return 0;
++}
++
++static int nhi_plat_runtime_resume(struct tb_nhi *nhi)
++{
++	struct nhi_plat *np = nhi_to_plat(nhi);
++
++	WRITE_ONCE(np->wake_armed, false);
++	return 0;
++}
++
+ static const struct tb_nhi_ops nhi_plat_ops = {
+ 	.init_interrupts = nhi_plat_init_interrupts,
+ 	.shutdown = nhi_plat_shutdown,
++	.runtime_suspend = nhi_plat_runtime_suspend,
++	.runtime_resume = nhi_plat_runtime_resume,
+ };
+ 
+ /*
+@@ -172,6 +217,10 @@
+ 	if (np->irq < 0)
+ 		return np->irq;
+ 
++	np->wake_irq = platform_get_irq_optional(pdev, 1);
++	if (np->wake_irq == -EPROBE_DEFER)
++		return np->wake_irq;
++
+ 	if (np->data->power_on) {
+ 		ret = np->data->power_on(np);
+ 		if (ret)
+@@ -185,6 +234,24 @@
+ 		return dev_err_probe(dev, -ENODEV,
+ 				     "unexpected host interface capabilities %#x\n", caps);
+ 
++	if (np->wake_irq > 0) {
++		ret = devm_request_threaded_irq(dev, np->wake_irq, NULL,
++						nhi_plat_wake_irq_thread,
++						IRQF_ONESHOT | IRQF_SHARED |
++						IRQF_NO_SUSPEND,
++						dev_name(dev), np);
++		if (ret)
++			return dev_err_probe(dev, ret,
++					     "cannot request shared wake irq %d\n",
++					     np->wake_irq);
++		device_init_wakeup(dev, true);
++		ret = devm_pm_set_wake_irq(dev, np->wake_irq);
++		if (ret)
++			return dev_err_probe(dev, ret,
++					     "cannot attach shared wake irq %d\n",
++					     np->wake_irq);
++	}
++
+ 	pm_runtime_set_active(dev);
+ 	pm_runtime_get_noresume(dev);
+ 	ret = devm_pm_runtime_enable(dev);
+@@ -196,10 +263,14 @@
+ 		goto err_put;
+ 
+ 	/*
+-	 * Nothing would notice a device being plugged in while the host router
+-	 * is runtime suspended, as there is no wake interrupt support yet.
++	 * Allow runtime PM when a shared wake IRQ is wired (e.g. N1x UBF[0-2]
++	 * IRQ 1); otherwise keep it forbidden so hotplug is not missed.
+ 	 */
+-	pm_runtime_forbid(dev);
++	if (np->wake_irq > 0)
++		dev_info(dev, "shared wake irq %d enabled; runtime PM allowed\n",
++			 np->wake_irq);
++	else
++		pm_runtime_forbid(dev);
+ 
+ 	return 0;
+ 
+--- a/drivers/usb/host/xhci-plat.c
++++ b/drivers/usb/host/xhci-plat.c
+@@ -14,6 +14,7 @@
+ #include <linux/pci.h>
+ #include <linux/of.h>
+ #include <linux/of_device.h>
++#include <linux/interrupt.h>
+ #include <linux/platform_device.h>
+ #include <linux/pm_wakeirq.h>
+ #include <linux/usb/phy.h>
+@@ -31,6 +32,18 @@
+ 
+ static struct hc_driver __read_mostly xhci_plat_hc_driver;
+ 
++static irqreturn_t xhci_mtk_wake_irq_thread(int irq, void *data)
++{
++	struct device *dev = data;
++
++	if (!device_may_wakeup(dev) ||
++	    !irqd_is_wakeup_set(irq_get_irq_data(irq)))
++		return IRQ_NONE;
++
++	pm_wakeup_event(dev, 0);
++	return IRQ_HANDLED;
++}
++
+ static int xhci_plat_setup(struct usb_hcd *hcd);
+ static int xhci_plat_start(struct usb_hcd *hcd);
+ 
+@@ -377,7 +390,13 @@
+ 	}
+ 
+ 	if (wakeup_irq > 0) {
+-		ret = dev_pm_set_dedicated_wake_irq_reverse(&pdev->dev, wakeup_irq);
++		ret = devm_request_threaded_irq(&pdev->dev, wakeup_irq, NULL,
++						xhci_mtk_wake_irq_thread,
++						IRQF_ONESHOT | IRQF_SHARED |
++						IRQF_NO_SUSPEND,
++						dev_name(&pdev->dev), &pdev->dev);
++		if (!ret)
++			ret = devm_pm_set_wake_irq(&pdev->dev, wakeup_irq);
+ 		if (ret) {
+ 			dev_err(&pdev->dev, "set wakeup irq %d failed\n", wakeup_irq);
+ 			goto dealloc_usb3_hcd;

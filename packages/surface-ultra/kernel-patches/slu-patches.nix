@@ -165,8 +165,9 @@ let
       comment = "soc: mediatek: gate SSPM-dependent ACPI paths (omarchy 1098)";
     };
     "0046-thunderbolt-platform-keep-tunnel-rps-awake.patch" = {
-      enable = false;
-      comment = "thunderbolt-platform: keep N1x tunnel Root Ports awake for PCIe tunnels (omarchy 1105) — requires newer nhi_platform.c (1080/1081/1085)";
+      enable = enableMt8901Platform;
+      order = "0056z-thunderbolt-platform-keep-tunnel-rps-awake.patch";
+      comment = "thunderbolt-platform: keep N1x tunnel Root Ports awake for PCIe tunnels (omarchy 1105) — requires 0056 (omarchy 1089)";
     };
     "0047-power-wrap-send-pssr.patch" = {
       enable = enableMt8901Platform;
@@ -192,6 +193,22 @@ let
       enable = enableMt8901Platform;
       comment = "PCI: mtk-pwrap: add runtime-writable rp_com_idle and rp_com_idle_d0 module params to isolate PCI9.RP0_ (Wi-Fi) from PCI6.RP0_ (SD)";
     };
+    "0053-n1x-usb4-shared-wake-irq.patch" = {
+      enable = false;
+      comment = "n1x: share UBF[0-2]/USB[0-2] SharedAndWake IRQ 1 (702/705/678) — disabled 2026-12-28: wake IRQ never fired on dock plug-in and waking NVDA8100 from runtime suspend with dock attached wedged host router (-ETIMEDOUT)";
+    };
+    "0054-thunderbolt-n1x-no-system-sleep.patch" = {
+      enable = enableMt8901Platform;
+      comment = "thunderbolt: keep N1x routers awake in system sleep (omarchy 1080)";
+    };
+    "0055-thunderbolt-keep-tunnels-awake-in-system-sleep.patch" = {
+      enable = enableMt8901Platform;
+      comment = "thunderbolt: keep tunnels of routers kept awake in system sleep (omarchy 1085)";
+    };
+    "0056-thunderbolt-platform-iommu-dma-protection.patch" = {
+      enable = enableMt8901Platform;
+      comment = "thunderbolt-platform: report IOMMU DMA protection for N1x (omarchy 1089, prereq for 0046/1105)";
+    };
     "0003-surface_aggregator_registry-MSHW0733.patch" = {
       enable = !enableMt8901Platform;
       comment = "SSAM platform hub entry for Surface Laptop Ultra (battery + AC); disabled until the NVDA0240 transport is integrated";
@@ -213,9 +230,11 @@ let
   };
 
   selected = lib.filterAttrs (_: meta: meta.enable) allPatches;
+  ordered = lib.sort (a: b: (a.order or a.name) < (b.order or b.name)) (
+    lib.mapAttrsToList (name: meta: meta // { inherit name; }) selected
+  );
 in
-lib.mapAttrsToList (name: meta: {
-  inherit name;
-  patch = ./. + "/${name}";
-  comment = meta.comment;
-}) selected
+map (meta: {
+  inherit (meta) name comment;
+  patch = ./. + "/${meta.name}";
+}) ordered
