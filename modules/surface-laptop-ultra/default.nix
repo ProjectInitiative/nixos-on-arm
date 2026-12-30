@@ -830,6 +830,10 @@ in
       description = "Surface Laptop Ultra (N1X) skin temperature / SoC power controller";
       after = [ "multi-user.target" ];
       wantedBy = [ "multi-user.target" ];
+      # Give n1x-thermald access to nvidia-smi for GPU clock capping (-lgc)
+      # and GPU power telemetry.
+      path = lib.optional (config.hardware.nvidia.package != null)
+        (lib.getOutput "bin" config.hardware.nvidia.package);
       serviceConfig = {
         ExecStart = "${slu.n1x-thermald}/bin/n1x-thermald";
         Restart = "on-failure";
