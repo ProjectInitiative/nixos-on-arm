@@ -170,14 +170,12 @@ diff -r a/src/nvidia-modeset/src/dp/nvdp-connector.cpp b/src/nvidia-modeset/src/
  /*
   * Handles DP stream programming requires to be done before committing MODESET
   * update. The function should be called for each of affected(change in
-@@ -882,6 +970,69 @@
+@@ -882,6 +970,67 @@
      }
  
      connector->dpPreModeset(preModesetParams);
 +
-+    if ((newHeadMask & ~oldHeadMask) != 0x0) {
-+        nvDPConfigurePsrPr(pDpLibConnector, TRUE);
-+    } else if ((oldHeadMask & ~newHeadMask) != 0x0) {
++    if ((oldHeadMask & ~newHeadMask) != 0x0) {
 +        nvDPConfigurePsrPr(pDpLibConnector, FALSE);
 +    }
 +}
@@ -240,11 +238,14 @@ diff -r a/src/nvidia-modeset/src/dp/nvdp-connector.cpp b/src/nvidia-modeset/src/
  }
  
  /*
-@@ -930,6 +1081,7 @@
+@@ -930,6 +1079,10 @@
              }
          }
      }
 +
++    if ((newHeadMask & ~oldHeadMask) != 0x0) {
++        nvDPConfigurePsrPr(pDpLibConnector, TRUE);
++    }
  }
  
  void nvDPPause(NVDPLibConnectorPtr pNVDpLibConnector)

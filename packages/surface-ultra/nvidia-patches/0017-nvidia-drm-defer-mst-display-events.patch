@@ -1,0 +1,356 @@
+diff -ruN base/kernel-open/nvidia-drm/nvidia-drm-drv.c work/kernel-open/nvidia-drm/nvidia-drm-drv.c
+--- base/kernel-open/nvidia-drm/nvidia-drm-drv.c	2026-12-30 15:43:19.367939623 -0600
++++ work/kernel-open/nvidia-drm/nvidia-drm-drv.c	2026-12-30 15:43:54.506281905 -0600
+@@ -1046,6 +1046,8 @@
+     INIT_DELAYED_WORK(&nv_dev->hotplug_event_work, nv_drm_handle_hotplug_event);
+     INIT_DELAYED_WORK(&nv_dev->content_protection_event_work,
+                       nv_drm_handle_content_protection_event_work);
++    INIT_DELAYED_WORK(&nv_dev->display_event_work,
++                      nv_drm_handle_display_event_work);
+     atomic_set(&nv_dev->enable_event_handling, true);
+ 
+     init_waitqueue_head(&nv_dev->flip_event_wq);
+@@ -1090,6 +1092,8 @@
+      */
+ 
+     atomic_set(&nv_dev->enable_event_handling, false);
++    cancel_delayed_work_sync(&nv_dev->display_event_work);
++    nv_drm_flush_display_events(nv_dev);
+     cancel_delayed_work_sync(&nv_dev->hotplug_event_work);
+     cancel_delayed_work_sync(&nv_dev->content_protection_event_work);
+ 
+@@ -2222,6 +2226,8 @@
+ 
+     mutex_init(&nv_dev->lock);
+     mutex_init(&nv_dev->cp_lock);
++    spin_lock_init(&nv_dev->display_event_lock);
++    INIT_LIST_HEAD(&nv_dev->display_event_list);
+ 
+     /* Allocate DRM device */
+ 
+diff -ruN base/kernel-open/nvidia-drm/nvidia-drm-encoder.c work/kernel-open/nvidia-drm/nvidia-drm-encoder.c
+--- base/kernel-open/nvidia-drm/nvidia-drm-encoder.c	2026-12-30 15:43:19.367939623 -0600
++++ work/kernel-open/nvidia-drm/nvidia-drm-encoder.c	2026-12-30 15:43:54.506281905 -0600
+@@ -45,6 +45,8 @@
+ 
+ #include <drm/drm_atomic.h>
+ #include <drm/drm_atomic_helper.h>
++#include <linux/slab.h>
++#include <linux/spinlock.h>
+ 
+ static void nv_drm_encoder_destroy(struct drm_encoder *encoder)
+ {
+@@ -287,105 +289,204 @@
+     return NULL;
+ }
+ 
+-void nv_drm_handle_display_change(struct nv_drm_device *nv_dev,
+-                                  NvKmsKapiDisplay hDisplay)
+-{
+-    struct drm_device *dev = nv_dev->dev;
+-    struct nv_drm_encoder *nv_encoder = NULL;
+-
+-    nv_encoder = get_nv_encoder_from_nvkms_display(dev, hDisplay);
+-
+-    if (nv_encoder == NULL) {
+-        return;
+-    }
+-
+-    nv_drm_connector_mark_connection_status_dirty(nv_encoder->nv_connector);
++enum nv_drm_pending_display_event_type {
++    NV_DRM_PENDING_DPY_CHANGED,
++    NV_DRM_PENDING_DPY_CP_CHANGED,
++    NV_DRM_PENDING_DPY_CP_TOPOLOGY_CHANGED,
++    NV_DRM_PENDING_DYNAMIC_DPY_CONNECTED,
++};
+ 
+-    schedule_delayed_work(&nv_dev->hotplug_event_work, 0);
+-}
++struct nv_drm_pending_display_event {
++    struct list_head list_entry;
++    enum nv_drm_pending_display_event_type type;
++    NvKmsKapiDisplay hDisplay;
++    enum NvKmsContentProtection cp;
++    NvU8 topology[NVKMS_HDCP_TOPOLOGY_SIZE];
++};
+ 
+-void nv_drm_handle_display_cp_change(struct nv_drm_device *nv_dev,
+-                                     NvKmsKapiDisplay hDisplay,
+-                                     enum NvKmsContentProtection cp)
++static void nv_drm_queue_display_event(
++    struct nv_drm_device *nv_dev,
++    enum nv_drm_pending_display_event_type type,
++    NvKmsKapiDisplay hDisplay,
++    enum NvKmsContentProtection cp,
++    const void *topology)
+ {
+-    struct drm_device *dev = nv_dev->dev;
+-    struct nv_drm_encoder *nv_encoder = NULL;
++    struct nv_drm_pending_display_event *ev;
++    unsigned long flags;
+ 
+-    nv_encoder = get_nv_encoder_from_nvkms_display(dev, hDisplay);
+-    if (nv_encoder == NULL) {
++    ev = kmalloc(sizeof(*ev), GFP_ATOMIC);
++    if (ev == NULL) {
++        NV_DRM_DEV_LOG_ERR(
++            nv_dev,
++            "Failed to allocate pending display event for 0x%08x",
++            hDisplay);
+         return;
+     }
+ 
+-    /*
+-     * Record the new state; content_protection_event_work publishes it under
+-     * connection_mutex and cp_lock.  Take only cp_lock here and never a DRM
+-     * lock, so that this thread stays free to deliver flip events.
+-     */
+-    mutex_lock(&nv_dev->cp_lock);
+-    nv_encoder->nv_connector->cp = cp;
+-    nv_encoder->nv_connector->cp_event_pending = true;
+-    mutex_unlock(&nv_dev->cp_lock);
+-    schedule_delayed_work(&nv_dev->content_protection_event_work, 0);
++    ev->type = type;
++    ev->hDisplay = hDisplay;
++    ev->cp = cp;
++    if (topology != NULL) {
++        memcpy(ev->topology, topology, NVKMS_HDCP_TOPOLOGY_SIZE);
++    }
++
++    spin_lock_irqsave(&nv_dev->display_event_lock, flags);
++    list_add_tail(&ev->list_entry, &nv_dev->display_event_list);
++    spin_unlock_irqrestore(&nv_dev->display_event_lock, flags);
++
++    schedule_delayed_work(&nv_dev->display_event_work, 0);
+ }
+ 
+-void nv_drm_handle_display_cp_topology_change(struct nv_drm_device *nv_dev,
+-                                              NvKmsKapiDisplay hDisplay,
+-                                              const void *topology)
++void nv_drm_flush_display_events(struct nv_drm_device *nv_dev)
+ {
+-    struct drm_device *dev = nv_dev->dev;
+-    struct nv_drm_encoder *nv_encoder = NULL;
++    LIST_HEAD(pending);
++    struct nv_drm_pending_display_event *ev, *tmp;
++    unsigned long flags;
+ 
+-    nv_encoder = get_nv_encoder_from_nvkms_display(dev, hDisplay);
+-    if (nv_encoder == NULL) {
+-        NV_DRM_DEV_LOG_ERR(nv_dev, "Encoder not found for display %d", hDisplay);
+-        return;
+-    }
++    spin_lock_irqsave(&nv_dev->display_event_lock, flags);
++    list_splice_tail_init(&nv_dev->display_event_list, &pending);
++    spin_unlock_irqrestore(&nv_dev->display_event_lock, flags);
+ 
+-    /*
+-     * Updating the property needs connection_mutex, so record the topology
+-     * and let content_protection_event_work publish it.
+-     */
+-    mutex_lock(&nv_dev->cp_lock);
+-    memcpy(nv_encoder->nv_connector->cp_topology, topology,
+-           NVKMS_HDCP_TOPOLOGY_SIZE);
+-    nv_encoder->nv_connector->cp_topology_pending = true;
+-    mutex_unlock(&nv_dev->cp_lock);
+-    schedule_delayed_work(&nv_dev->content_protection_event_work, 0);
++    list_for_each_entry_safe(ev, tmp, &pending, list_entry) {
++        list_del(&ev->list_entry);
++        kfree(ev);
++    }
+ }
+ 
+-void nv_drm_handle_dynamic_display_connected(struct nv_drm_device *nv_dev,
+-                                             NvKmsKapiDisplay hDisplay)
++void nv_drm_handle_display_event_work(struct work_struct *work)
+ {
++    struct delayed_work *dwork = to_delayed_work(work);
++    struct nv_drm_device *nv_dev =
++        container_of(dwork, struct nv_drm_device, display_event_work);
+     struct drm_device *dev = nv_dev->dev;
+-
+-    struct drm_encoder *encoder = NULL;
+-    struct nv_drm_encoder *nv_encoder = NULL;
++    LIST_HEAD(pending);
++    struct nv_drm_pending_display_event *ev, *tmp;
++    unsigned long flags;
++
++    spin_lock_irqsave(&nv_dev->display_event_lock, flags);
++    list_splice_tail_init(&nv_dev->display_event_list, &pending);
++    spin_unlock_irqrestore(&nv_dev->display_event_lock, flags);
+ 
+     /*
+-     * Look for an existing encoder with the same hDisplay and
+-     * use it if available.
++     * Never take nv_dev->lock here: nv_drm_dev_unload() cancels this work
++     * while holding nv_dev->lock, and the NVKMS event thread takes
++     * nv_dev->lock while delivering flip events.  Lock order matches DRM:
++     * mode_config.mutex before cp_lock.
+      */
++    list_for_each_entry_safe(ev, tmp, &pending, list_entry) {
++        struct nv_drm_encoder *nv_encoder = NULL;
++        struct drm_encoder *encoder = NULL;
++
++        list_del(&ev->list_entry);
++
++        switch (ev->type) {
++            case NV_DRM_PENDING_DPY_CHANGED:
++                mutex_lock(&dev->mode_config.mutex);
++                nv_encoder = get_nv_encoder_from_nvkms_display(dev, ev->hDisplay);
++                if (nv_encoder != NULL) {
++                    nv_drm_connector_mark_connection_status_dirty(
++                        nv_encoder->nv_connector);
++                }
++                mutex_unlock(&dev->mode_config.mutex);
++                if (nv_encoder != NULL) {
++                    schedule_delayed_work(&nv_dev->hotplug_event_work, 0);
++                }
++                break;
++
++            case NV_DRM_PENDING_DPY_CP_CHANGED:
++                mutex_lock(&dev->mode_config.mutex);
++                nv_encoder = get_nv_encoder_from_nvkms_display(dev, ev->hDisplay);
++                if (nv_encoder != NULL) {
++                    mutex_lock(&nv_dev->cp_lock);
++                    nv_encoder->nv_connector->cp = ev->cp;
++                    nv_encoder->nv_connector->cp_event_pending = true;
++                    mutex_unlock(&nv_dev->cp_lock);
++                }
++                mutex_unlock(&dev->mode_config.mutex);
++                if (nv_encoder != NULL) {
++                    schedule_delayed_work(
++                        &nv_dev->content_protection_event_work, 0);
++                }
++                break;
++
++            case NV_DRM_PENDING_DPY_CP_TOPOLOGY_CHANGED:
++                mutex_lock(&dev->mode_config.mutex);
++                nv_encoder = get_nv_encoder_from_nvkms_display(dev, ev->hDisplay);
++                if (nv_encoder != NULL) {
++                    mutex_lock(&nv_dev->cp_lock);
++                    memcpy(nv_encoder->nv_connector->cp_topology, ev->topology,
++                           NVKMS_HDCP_TOPOLOGY_SIZE);
++                    nv_encoder->nv_connector->cp_topology_pending = true;
++                    mutex_unlock(&nv_dev->cp_lock);
++                } else {
++                    NV_DRM_DEV_LOG_ERR(nv_dev,
++                                       "Encoder not found for display %d",
++                                       ev->hDisplay);
++                }
++                mutex_unlock(&dev->mode_config.mutex);
++                if (nv_encoder != NULL) {
++                    schedule_delayed_work(
++                        &nv_dev->content_protection_event_work, 0);
++                }
++                break;
++
++            case NV_DRM_PENDING_DYNAMIC_DPY_CONNECTED:
++                mutex_lock(&dev->mode_config.mutex);
++                nv_encoder = get_nv_encoder_from_nvkms_display(dev, ev->hDisplay);
++                mutex_unlock(&dev->mode_config.mutex);
++
++                if (nv_encoder != NULL) {
++                    NV_DRM_DEV_LOG_INFO(
++                        nv_dev,
++                        "Encoder with NvKmsKapiDisplay 0x%08x already exists.",
++                        ev->hDisplay);
++                    break;
++                }
++
++                encoder = nv_drm_add_encoder(dev, ev->hDisplay);
++                if (IS_ERR(encoder)) {
++                    NV_DRM_DEV_LOG_ERR(
++                        nv_dev,
++                        "Failed to add encoder for NvKmsKapiDisplay 0x%08x",
++                        ev->hDisplay);
++                    break;
++                }
+ 
+-    nv_encoder = get_nv_encoder_from_nvkms_display(dev, hDisplay);
++                schedule_delayed_work(&nv_dev->hotplug_event_work, 0);
++                break;
++        }
+ 
+-    if (nv_encoder != NULL) {
+-        NV_DRM_DEV_LOG_INFO(
+-            nv_dev,
+-            "Encoder with NvKmsKapiDisplay 0x%08x already exists.",
+-            hDisplay);
+-        return;
++        kfree(ev);
+     }
++}
+ 
+-    encoder = nv_drm_add_encoder(dev, hDisplay);
++void nv_drm_handle_display_change(struct nv_drm_device *nv_dev,
++                                  NvKmsKapiDisplay hDisplay)
++{
++    nv_drm_queue_display_event(nv_dev, NV_DRM_PENDING_DPY_CHANGED,
++                               hDisplay, 0, NULL);
++}
+ 
+-    if (IS_ERR(encoder)) {
+-        NV_DRM_DEV_LOG_ERR(
+-            nv_dev,
+-            "Failed to add encoder for NvKmsKapiDisplay 0x%08x",
+-            hDisplay);
+-        return;
+-    }
++void nv_drm_handle_display_cp_change(struct nv_drm_device *nv_dev,
++                                     NvKmsKapiDisplay hDisplay,
++                                     enum NvKmsContentProtection cp)
++{
++    nv_drm_queue_display_event(nv_dev, NV_DRM_PENDING_DPY_CP_CHANGED,
++                               hDisplay, cp, NULL);
++}
+ 
+-    schedule_delayed_work(&nv_dev->hotplug_event_work, 0);
++void nv_drm_handle_display_cp_topology_change(struct nv_drm_device *nv_dev,
++                                              NvKmsKapiDisplay hDisplay,
++                                              const void *topology)
++{
++    nv_drm_queue_display_event(nv_dev, NV_DRM_PENDING_DPY_CP_TOPOLOGY_CHANGED,
++                               hDisplay, 0, topology);
++}
++
++void nv_drm_handle_dynamic_display_connected(struct nv_drm_device *nv_dev,
++                                             NvKmsKapiDisplay hDisplay)
++{
++    nv_drm_queue_display_event(nv_dev, NV_DRM_PENDING_DYNAMIC_DPY_CONNECTED,
++                               hDisplay, 0, NULL);
+ }
+ #endif
+diff -ruN base/kernel-open/nvidia-drm/nvidia-drm-encoder.h work/kernel-open/nvidia-drm/nvidia-drm-encoder.h
+--- base/kernel-open/nvidia-drm/nvidia-drm-encoder.h	2026-12-30 15:43:19.367939623 -0600
++++ work/kernel-open/nvidia-drm/nvidia-drm-encoder.h	2026-12-30 15:43:54.506281905 -0600
+@@ -67,6 +67,10 @@
+ void nv_drm_handle_dynamic_display_connected(struct nv_drm_device *nv_dev,
+                                              NvKmsKapiDisplay hDisplay);
+ 
++void nv_drm_handle_display_event_work(struct work_struct *work);
++
++void nv_drm_flush_display_events(struct nv_drm_device *nv_dev);
++
+ #endif /* NV_DRM_AVAILABLE */
+ 
+ #endif /* __NVIDIA_DRM_ENCODER_H__ */
+diff -ruN base/kernel-open/nvidia-drm/nvidia-drm-priv.h work/kernel-open/nvidia-drm/nvidia-drm-priv.h
+--- base/kernel-open/nvidia-drm/nvidia-drm-priv.h	2026-12-30 15:43:19.367939623 -0600
++++ work/kernel-open/nvidia-drm/nvidia-drm-priv.h	2026-12-30 15:43:54.506281905 -0600
+@@ -154,6 +154,16 @@
+ 
+     struct delayed_work hotplug_event_work;
+     struct delayed_work content_protection_event_work;
++    struct delayed_work display_event_work;
++
++    /*
++     * FIFO of display events queued by the NVKMS event thread so that
++     * display_event_work handles encoder creation/lookup under
++     * mode_config.mutex off the event thread without ever blocking
++     * NVKMS_EVENT_TYPE_FLIP_OCCURRED delivery.
++     */
++    spinlock_t display_event_lock;
++    struct list_head display_event_list;
+ 
+     /**
+      * @cp_lock:

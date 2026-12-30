@@ -98,6 +98,11 @@ let
       # NVPCF 3.x ACPI _DSM buffer-size fix (NVIDIA/open-gpu-kernel-modules#1521):
       # cap Arg3 at 1 KiB and stop dividing the receive buffer by 4.
       ./nvidia-patches/0016-nvpcf-3x-dsm-buffer.patch
+      # Defer all display/MST hotplug events (incl. nv_drm_add_encoder) off
+      # the NVKMS event thread via display_event_work so mode_config.mutex
+      # can never block NVKMS_EVENT_TYPE_FLIP_OCCURRED delivery (closes the
+      # MST known limitation left in omarchy patch 0011).
+      ./nvidia-patches/0017-nvidia-drm-defer-mst-display-events.patch
     ];
 
     broken = false;
