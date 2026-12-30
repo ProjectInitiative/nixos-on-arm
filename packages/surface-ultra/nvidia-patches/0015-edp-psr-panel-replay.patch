@@ -77,7 +77,7 @@ diff -r a/src/nvidia-modeset/os-interface/include/nvidia-modeset-os-interface.h 
 diff -r a/src/nvidia-modeset/src/dp/nvdp-connector.cpp b/src/nvidia-modeset/src/dp/nvdp-connector.cpp
 --- a/src/nvidia-modeset/src/dp/nvdp-connector.cpp	2026-12-22 18:51:55.728786569 -0600
 +++ b/src/nvidia-modeset/src/dp/nvdp-connector.cpp	2026-12-22 21:29:24.550631880 -0600
-@@ -845,6 +845,94 @@
+@@ -845,6 +845,92 @@
      pDpLibConnector->headMask &= ~NVBIT(head);
  }
  
@@ -121,10 +121,8 @@ diff -r a/src/nvidia-modeset/src/dp/nvdp-connector.cpp b/src/nvidia-modeset/src/
 +                    prcfg.bHpdOnSdpUncorrectableError = true;
 +                    prcfg.bHpdOnRfbStorageErrors = true;
 +                    prcfg.bHpdOnRfbActiveFrameCrcError = true;
-+                    prcfg.bEnableSelectiveUpdate =
-+                        dev->isSelectiveUpdateSupported();
-+                    prcfg.bSuRegionEarlyTpEnable =
-+                        dev->isEarlyRegionTpSupported();
++                    prcfg.bEnableSelectiveUpdate = false;
++                    prcfg.bSuRegionEarlyTpEnable = false;
 +                }
 +                if (dev->setPanelReplayConfig(prcfg)) {
 +                    nvEvoLogDisp(pDispEvo, EVO_LOG_INFO,
@@ -275,99 +273,3 @@ diff -r a/src/nvidia-modeset/src/dp/nvdp-device.cpp b/src/nvidia-modeset/src/dp/
  
      /*
       * WAR: Some monitors clear the MSA_TIMING_PAR_IGNORE_EN bit in the
-diff -r a/src/nvidia-modeset/src/nvkms-evo.c b/src/nvidia-modeset/src/nvkms-evo.c
---- a/src/nvidia-modeset/src/nvkms-evo.c	2026-12-22 19:32:29.243784900 -0600
-+++ b/src/nvidia-modeset/src/nvkms-evo.c	2026-12-22 21:18:41.317151352 -0600
-@@ -998,8 +998,35 @@
- 
-     if (pTimings->protocol == NVKMS_PROTOCOL_SOR_DP_A ||
-         pTimings->protocol == NVKMS_PROTOCOL_SOR_DP_B) {
-+        const NVConnectorEvoRec *pConnectorEvo = pHeadState->pConnectorEvo;
-+        NVDPLibConnectorPtr pDpLibConnector =
-+            (pConnectorEvo != NULL) ? pConnectorEvo->pDpLibConnector : NULL;
-         DPSDP_DP_VSC_SDP_DESCRIPTOR sdp = { };
-+
-         nvConstructDpVscSdp(pInfoFrame, pDpyColor, &sdp);
-+        if (nvkms_enable_panel_replay() &&
-+            nvDPIsPanelReplaySupported(pDpLibConnector)) {
-+            const NvU16 width = nvEvoVisibleWidth(pTimings);
-+            const NvU16 height = nvEvoVisibleHeight(pTimings);
-+
-+            sdp.hb.revisionNumber = SDP_VSC_REVNUM_STEREO_PR;
-+            sdp.hb.numValidDataBytes = SDP_VSC_VALID_DATA_BYTES_PR;
-+            sdp.dataSize = SDP_VSC_VALID_DATA_BYTES_PR;
-+            sdp.db.psrState = 1;    /* PR_STATE */
-+            sdp.db.psrSuValid = 1;  /* SU_COORDINATES_VALID */
-+            sdp.db.db8 = 0;
-+            sdp.db.db9 = 0;
-+            sdp.db.db10 = width & 0xff;
-+            sdp.db.db11 = width >> 8;
-+            sdp.db.db12 = 0;
-+            sdp.db.db13 = 0;
-+            sdp.db.db14 = height & 0xff;
-+            sdp.db.db15 = height >> 8;
-+        } else if (nvkms_enable_psr() &&
-+                   nvDPIsPsrSupported(pDpLibConnector)) {
-+            sdp.db.psrState = 1;
-+            sdp.db.psrUpdateRfb = 1;
-+        }
-         pDevEvo->hal->SetDpVscSdp(pDispEvo, head, &sdp, updateState);
-     } else {
-         pDevEvo->hal->SetDpVscSdp(pDispEvo, head, NULL /* pVscSdp */,
-diff -r a/src/nvidia-modeset/src/nvkms-evo4.c b/src/nvidia-modeset/src/nvkms-evo4.c
---- a/src/nvidia-modeset/src/nvkms-evo4.c	2026-12-22 18:53:17.559089542 -0600
-+++ b/src/nvidia-modeset/src/nvkms-evo4.c	2026-12-22 21:23:37.288699321 -0600
-@@ -37,6 +37,7 @@
- #include "nvkms-prealloc.h"
- #include "nv-float.h"
- #include "nvkms-dpy.h"
-+#include "dp/nvdp-connector.h"
- #include "nvkms-vrr.h"
- #include "nvkms-sync.h"
- #include <class/clc37dcrcnotif.h> // NVC37D_NOTIFIER_CRC
-@@ -2688,10 +2689,41 @@
-     }
- 
-     nvDmaSetStartEvoMethod(pChannel, NVCA7D_HEAD_SET_VSC_SDP_CTRL(head), 1);
--    nvDmaSetEvoMethodData(pChannel,
--        (DRF_DEF(CA7D, _HEAD_SET_VSC_SDP_CTRL, _ENABLE, _ENABLE) |
--         DRF_DEF(CA7D, _HEAD_SET_VSC_SDP_CTRL, _MODE, _PSR1) |
--         DRF_DEF(CA7D, _HEAD_SET_VSC_SDP_CTRL, _LOCATION, _VSYNC)));
-+    {
-+        NvU32 vscCtrl =
-+            (DRF_DEF(CA7D, _HEAD_SET_VSC_SDP_CTRL, _ENABLE, _ENABLE) |
-+             DRF_DEF(CA7D, _HEAD_SET_VSC_SDP_CTRL, _LOCATION, _VSYNC));
-+        const NVConnectorEvoRec *pConnectorEvo =
-+            pDispEvo->headState[head].pConnectorEvo;
-+        NVDPLibConnectorPtr pDpLibConnector =
-+            (pConnectorEvo != NULL) ? pConnectorEvo->pDpLibConnector : NULL;
-+
-+        if (nvkms_enable_panel_replay() &&
-+            nvDPIsPanelReplaySupported(pDpLibConnector)) {
-+            nvDmaSetStartEvoMethod(pChannel,
-+                NVCA7D_HEAD_SET_DISPLAY_RATE(head), 1);
-+            nvDmaSetEvoMethodData(pChannel,
-+                DRF_DEF(CA7D, _HEAD_SET_DISPLAY_RATE, _RUN_MODE,
-+                        _ONE_SHOT_SELF_REFRESH));
-+            vscCtrl |=
-+                DRF_DEF(CA7D, _HEAD_SET_VSC_SDP_CTRL, _MODE, _PANEL_REPLAY) |
-+                DRF_DEF(CA7D, _HEAD_SET_VSC_SDP_CTRL, _SELF_REFRESH, _ENABLE);
-+        } else if (nvkms_enable_psr() &&
-+                   nvDPIsPsrSupported(pDpLibConnector)) {
-+            nvDmaSetStartEvoMethod(pChannel,
-+                NVCA7D_HEAD_SET_DISPLAY_RATE(head), 1);
-+            nvDmaSetEvoMethodData(pChannel,
-+                DRF_DEF(CA7D, _HEAD_SET_DISPLAY_RATE, _RUN_MODE,
-+                        _ONE_SHOT_SELF_REFRESH));
-+            vscCtrl |=
-+                DRF_DEF(CA7D, _HEAD_SET_VSC_SDP_CTRL, _MODE, _PSR1) |
-+                DRF_DEF(CA7D, _HEAD_SET_VSC_SDP_CTRL, _SELF_REFRESH, _ENABLE);
-+        } else {
-+            vscCtrl |=
-+                DRF_DEF(CA7D, _HEAD_SET_VSC_SDP_CTRL, _MODE, _PSR1);
-+        }
-+        nvDmaSetEvoMethodData(pChannel, vscCtrl);
-+    }
- 
-     nvDmaSetStartEvoMethod(pChannel, NVCA7D_HEAD_SET_VSC_SDP_HEADER(head), 1);
-     nvDmaSetEvoMethodData(pChannel,
