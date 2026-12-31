@@ -330,6 +330,11 @@ in
       LIBCAMERA_IPA_CONFIG_PATH = "${slu.surface-ultra-camera}/share/libcamera/ipa";
     };
 
+    # Boot compressed EFI_ZBOOT vmlinuz.efi (~18M vs 63M uncompressed Image)
+    # so the 1 GiB ESP has generous headroom. Uses mkDefault so a host can
+    # fall back to "Image" if ever needed.
+    system.boot.loader.kernelFile = mkDefault "vmlinuz.efi";
+
     # ------------------------------------------------------------------
     # Kernel & boot
     # ------------------------------------------------------------------
@@ -408,66 +413,85 @@ in
                 USB4_PLATFORM_NHI = module;
               });
             }).overrideAttrs
-              (old: optionalAttrs cfg.enableSccache (let
-                # The real compiler the derivation pins (unwrapped gcc)
-                ccEntry = (lib.findFirst (f: lib.hasPrefix "CC=" f)
-                  "CC=${pkgs.gcc}/bin/gcc" (old.makeFlags or [ ]));
-                realCc = lib.removePrefix "CC=" ccEntry;
-                # The kconfig as-version probe runs "$(CC) -Wa,--version -c
-                # -x assembler-with-cpp" and parses "GNU assembler ..." from
-                # stdout; ccache cannot serve that invocation. Shim: pass
-                # -Wa,--version straight to the real compiler, route
-                # everything else (real compilations) through ccache.
-                ccacheCc = pkgs.writeShellScript "ccache-cc" ''
-                  for a in "$@"; do
-                    case "$a" in
-                      *-Wa,--version*) exec ${realCc} "$@" ;;
-                    esac
-                  done
-                  exec ${pkgs.ccache}/bin/ccache ${realCc} "$@"
-          '';
-              in
-              {
-              # Route the kernel's CC through sccache with a shared,
-              # sandbox-visible cache so patch-iteration rebuilds only
-              # recompile the touched translation units (a full aarch64
-              # kernel build is ~9 min; a pinctrl-only patch becomes <1 min).
-              # /var/cache/sccache is added to the sandbox below and created
-              # by tmpfiles.
-              nativeBuildInputs =
-                (old.nativeBuildInputs or [ ]) ++ [ pkgs.ccache ];
-              makeFlags =
-                map
-                  (f:
-                    if lib.hasPrefix "CC=" f then
-                      # sccache wraps the SAME compiler the derivation already
-                      # pins (the unwrapped ${pkgs.gcc}/bin/gcc), so the cache
-                      # key does not shift between builds.
-                      "CC=${ccacheCc}"
-                    else
-                      f)
-                  (old.makeFlags or [ ]);
-              preConfigure = (old.preConfigure or "") + ''
-                  export CCACHE_DIR=/var/cache/ccache
-                  export CCACHE_TEMPDIR="$TMPDIR"
-                  export CCACHE_UMASK=000
-                  # Nix builds run in a fresh dir every time: hash on content,
-                  # not on the per-build build dir or compiler mtime.
-                  export CCACHE_NOHASHDIR=1
-                  export CCACHE_COMPILERCHECK=content
-                  # The cache dir must be bind-mounted into the sandbox via
-                  # nix.settings.extra-sandbox-paths (set by this module).
-                  # If it is missing — e.g. first build on a fresh host before
-                  # the tmpfiles rule has ever run — fall back to a
-                  # build-local cache: the build still succeeds, only the
-                  # speedup is lost.
-                  if ! mkdir -p "$CCACHE_DIR" 2>/dev/null ||
-                     [ ! -w "$CCACHE_DIR" ]; then
-                    export CCACHE_DIR="$PWD/.ccache"
-                    mkdir -p "$CCACHE_DIR"
-                  fi
-        '';
-              }));
+              (old:
+                let
+                  # Build EFI_ZBOOT vmlinuz.efi alongside Image (CONFIG_EFI_ZBOOT=y
+                  # + CONFIG_KERNEL_ZSTD=y are already enabled). Keeps $out/Image
+                  # intact for fallback/debugging while system.boot.loader.kernelFile
+                  # selects the ~18M self-decompressing vmlinuz.efi for /boot.
+                  zbootAttrs = {
+                    nativeBuildInputs =
+                      (old.nativeBuildInputs or [ ])
+                      ++ [
+                        pkgs.buildPackages.util-linux
+                        pkgs.buildPackages.zstd
+                      ]
+                      ++ optional cfg.enableSccache pkgs.ccache;
+                    buildFlags = (old.buildFlags or [ ]) ++ [ "vmlinuz.efi" ];
+                    preInstall = (old.preInstall or "") + ''
+                      mkdir -p "$out"
+                      install -m 0644 arch/arm64/boot/vmlinuz.efi "$out/vmlinuz.efi"
+                    '';
+                  };
+                  ccacheAttrs = optionalAttrs cfg.enableSccache (let
+                    # The real compiler the derivation pins (unwrapped gcc)
+                    ccEntry = (lib.findFirst (f: lib.hasPrefix "CC=" f)
+                      "CC=${pkgs.gcc}/bin/gcc" (old.makeFlags or [ ]));
+                    realCc = lib.removePrefix "CC=" ccEntry;
+                    # The kconfig as-version probe runs "$(CC) -Wa,--version -c
+                    # -x assembler-with-cpp" and parses "GNU assembler ..." from
+                    # stdout; ccache cannot serve that invocation. Shim: pass
+                    # -Wa,--version straight to the real compiler, route
+                    # everything else (real compilations) through ccache.
+                    ccacheCc = pkgs.writeShellScript "ccache-cc" ''
+                      for a in "$@"; do
+                        case "$a" in
+                          *-Wa,--version*) exec ${realCc} "$@" ;;
+                        esac
+                      done
+                      exec ${pkgs.ccache}/bin/ccache ${realCc} "$@"
+                    '';
+                  in {
+                    # Route the kernel's CC through ccache with a shared,
+                    # sandbox-visible cache so patch-iteration rebuilds only
+                    # recompile the touched translation units (a full aarch64
+                    # kernel build is ~9 min; a pinctrl-only patch becomes <1 min).
+                    # /var/cache/ccache is added to the sandbox below and created
+                    # by tmpfiles.
+                    makeFlags =
+                      map
+                        (f:
+                          if lib.hasPrefix "CC=" f then
+                            # ccache wraps the SAME compiler the derivation already
+                            # pins (the unwrapped ${pkgs.gcc}/bin/gcc), so the cache
+                            # key does not shift between builds.
+                            "CC=${ccacheCc}"
+                          else
+                            f)
+                        (old.makeFlags or [ ]);
+                    preConfigure = (old.preConfigure or "") + ''
+                      export CCACHE_DIR=/var/cache/ccache
+                      export CCACHE_TEMPDIR="$TMPDIR"
+                      export CCACHE_UMASK=000
+                      # Nix builds run in a fresh dir every time: hash on content,
+                      # not on the per-build build dir or compiler mtime.
+                      export CCACHE_NOHASHDIR=1
+                      export CCACHE_COMPILERCHECK=content
+                      # The cache dir must be bind-mounted into the sandbox via
+                      # nix.settings.extra-sandbox-paths (set by this module).
+                      # If it is missing — e.g. first build on a fresh host before
+                      # the tmpfiles rule has ever run — fall back to a
+                      # build-local cache: the build still succeeds, only the
+                      # speedup is lost.
+                      if ! mkdir -p "$CCACHE_DIR" 2>/dev/null ||
+                         [ ! -w "$CCACHE_DIR" ]; then
+                        export CCACHE_DIR="$PWD/.ccache"
+                        mkdir -p "$CCACHE_DIR"
+                      fi
+                    '';
+                  });
+                in
+                zbootAttrs // ccacheAttrs);
           }
         )
       );
