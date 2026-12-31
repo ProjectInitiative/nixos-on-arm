@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kyle Petryszak <6314611+ProjectInitiative@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 09:56:00 -0600
+Subject: [PATCH] PCI: stop looping on 0xffffffff ext cap headers and skip restore when disconnected
+
+On surprise removal of a USB4/Thunderbolt dock behind a Root Port whose dead
+config reads return 0xffffffff (taking ~2 ms each on NVIDIA N1x), unplugging
+spends ~23.1 s spinning in SCHED_FIFO irq/328-pciehp:
+
+  pci_stop_and_remove_bus_device() -> device_release_driver()
+    -> rpm_resume() -> pci_pm_runtime_resume() -> pci_pm_default_resume_early()
+    -> pci_restore_state()
+       -> pci_restore_ltr_state() -> pci_find_ext_capability()  (~0.96 s)
+       -> pci_restore_vc_state()  -> 3x pci_find_ext_capability() (~2.88 s)
+
+Per bridge: 4 * 480 reads * ~2 ms = ~3.85 s; 6 bridges = ~23.1 s.
+
+Two guards eliminate the stall:
+1. In PCI_FIND_NEXT_EXT_CAP(), break when PCI_POSSIBLE_ERROR(__header)
+   (0xffffffff) as well as 0, since PCI_EXT_CAP_NEXT(0xffffffff) is 0xffc
+   and otherwise loops all 480 TTL iterations on a dead link.
+2. In pci_restore_state(), return immediately if pci_dev_is_disconnected(dev),
+   matching pci_pm_power_up_and_verify_state() and pci_bridge_wait_for_secondary_bus().
+---
+ drivers/pci/pci.c | 3 +++
+ drivers/pci/pci.h | 2 +-
+ 2 files changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/pci/pci.c b/drivers/pci/pci.c
+index 1111111..2222222 100644
+--- a/drivers/pci/pci.c
++++ b/drivers/pci/pci.c
+@@ -1883,6 +1883,9 @@ static void pci_restore_rebar_state(struct pci_dev *dev)
+  */
+ void pci_restore_state(struct pci_dev *dev)
+ {
++	if (pci_dev_is_disconnected(dev))
++		return;
++
+ 	pci_restore_pcie_state(dev);
+ 	pci_restore_pasid_state(dev);
+ 	pci_restore_pri_state(dev);
+diff --git a/drivers/pci/pci.h b/drivers/pci/pci.h
+index 3333333..4444444 100644
+--- a/drivers/pci/pci.h
++++ b/drivers/pci/pci.h
+@@ -202,7 +202,7 @@ extern const struct attribute_group pci_dev_smbios_attr_group;
+ 		if (__ret != PCIBIOS_SUCCESSFUL)			\
+ 			break;						\
+ 									\
+-		if (__header == 0)					\
++		if (__header == 0 || PCI_POSSIBLE_ERROR(__header))	\
+ 			break;						\
+ 									\
+ 		if (PCI_EXT_CAP_ID(__header) == (cap) && __pos != start) {\
+-- 
+2.56.0

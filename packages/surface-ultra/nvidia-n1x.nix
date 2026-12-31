@@ -89,11 +89,12 @@ let
       # passes and the RG standby path can be evaluated.  Also adds a dmesg
       # diagnostic line (boot42 arch/impl + the RTD3 properties).
       ./nvidia-patches/0014-rtd3-rg-gate.patch
-      # eDP PSR / Panel Replay: expose nvkms module params enable_psr /
-      # enable_panel_replay (default off), gate enable/disable on internal
-      # connector attach and DPMS transitions, and program the VSC SDP
-      # PR/PSR payload plus HEAD_SET_VSC_SDP_CTRL / ONE_SHOT_SELF_REFRESH.
-      # Both params default false; inert unless explicitly set.
+      # eDP PSR / Panel Replay (v7): expose nvkms module params enable_psr /
+      # enable_panel_replay (default off), debounce enable by 2 s post-modeset
+      # on internal eDP only (gated off while any external display is active or
+      # on DPMS off), move pre-modeset disable ahead of flip-event registration,
+      # sync EVO channel before/after exit, and poll DPCD 0x2022 up to 50 ms for
+      # PanelReplay_Inactive. Both params default false; inert unless set.
       ./nvidia-patches/0015-edp-psr-panel-replay.patch
       # NVPCF 3.x ACPI _DSM buffer-size fix (NVIDIA/open-gpu-kernel-modules#1521):
       # cap Arg3 at 1 KiB and stop dividing the receive buffer by 4.

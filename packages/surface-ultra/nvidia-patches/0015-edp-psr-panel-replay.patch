@@ -1,6 +1,6 @@
-diff -r a/kernel-open/nvidia-modeset/nvidia-modeset-linux.c b/kernel-open/nvidia-modeset/nvidia-modeset-linux.c
---- a/kernel-open/nvidia-modeset/nvidia-modeset-linux.c	2026-12-22 18:51:55.718786532 -0600
-+++ b/kernel-open/nvidia-modeset/nvidia-modeset-linux.c	2026-12-22 20:07:15.150449634 -0600
+diff -ruN a/kernel-open/nvidia-modeset/nvidia-modeset-linux.c b/kernel-open/nvidia-modeset/nvidia-modeset-linux.c
+--- a/kernel-open/nvidia-modeset/nvidia-modeset-linux.c	2026-12-31 09:56:22.437009727 -0600
++++ b/kernel-open/nvidia-modeset/nvidia-modeset-linux.c	2026-12-31 09:56:22.537011747 -0600
 @@ -132,6 +132,16 @@
  static bool enhanced_pcon_support = false;
  module_param_named(enhanced_pcon_support, enhanced_pcon_support, bool, 0444);
@@ -35,9 +35,9 @@ diff -r a/kernel-open/nvidia-modeset/nvidia-modeset-linux.c b/kernel-open/nvidia
  NvBool nvkms_kernel_supports_syncpts(void)
  {
  /*
-diff -r a/kernel-open/nvidia-modeset/nvidia-modeset-os-interface.h b/kernel-open/nvidia-modeset/nvidia-modeset-os-interface.h
---- a/kernel-open/nvidia-modeset/nvidia-modeset-os-interface.h	2026-12-22 18:51:55.728786569 -0600
-+++ b/kernel-open/nvidia-modeset/nvidia-modeset-os-interface.h	2026-12-22 19:38:55.885989289 -0600
+diff -ruN a/kernel-open/nvidia-modeset/nvidia-modeset-os-interface.h b/kernel-open/nvidia-modeset/nvidia-modeset-os-interface.h
+--- a/kernel-open/nvidia-modeset/nvidia-modeset-os-interface.h	2026-12-31 09:56:22.447009928 -0600
++++ b/kernel-open/nvidia-modeset/nvidia-modeset-os-interface.h	2026-12-31 09:56:22.537011747 -0600
 @@ -130,6 +130,8 @@
  NvBool nvkms_enable_overlay_layers(void);
  NvBool nvkms_opportunistic_flip_sync(void);
@@ -47,24 +47,26 @@ diff -r a/kernel-open/nvidia-modeset/nvidia-modeset-os-interface.h b/kernel-open
  void nvkms_extcon_report_hdmi(NvBool state);
  void nvkms_extcon_report_hdmi_audio(NvBool state);
  
-diff -r a/src/nvidia-modeset/include/dp/nvdp-connector.h b/src/nvidia-modeset/include/dp/nvdp-connector.h
---- a/src/nvidia-modeset/include/dp/nvdp-connector.h	2026-12-22 20:36:53.886556961 -0600
-+++ b/src/nvidia-modeset/include/dp/nvdp-connector.h	2026-12-22 21:18:41.317151352 -0600
-@@ -73,6 +73,11 @@
+diff -ruN a/src/nvidia-modeset/include/dp/nvdp-connector.h b/src/nvidia-modeset/include/dp/nvdp-connector.h
+--- a/src/nvidia-modeset/include/dp/nvdp-connector.h	2026-12-31 09:56:22.457010131 -0600
++++ b/src/nvidia-modeset/include/dp/nvdp-connector.h	2026-12-31 09:56:22.537011747 -0600
+@@ -73,6 +73,13 @@
  void nvDPPostSetMode(NVDPLibConnectorPtr pDpLibConnector,
                       const NVEvoModesetUpdateState *pModesetUpdateState);
  
-+void nvDPEnablePsrPr(NVDPLibConnectorPtr pDpLibConnector);
-+void nvDPDisablePsrPr(NVDPLibConnectorPtr pDpLibConnector);
++void nvDPPreDispModesetPsrPr(NVDispEvoPtr pDispEvo);
++void nvDPPostDispModesetPsrPr(NVDispEvoPtr pDispEvo);
++void nvDPDeviceNotifyPowerStatePsrPr(NVDPLibConnectorPtr pDpLibConnector,
++                                     NvBool on);
 +NvBool nvDPIsPanelReplaySupported(NVDPLibConnectorPtr pDpLibConnector);
 +NvBool nvDPIsPsrSupported(NVDPLibConnectorPtr pDpLibConnector);
 +
  void nvDPPause(NVDPLibConnectorPtr pNVDpLibConnector);
  
  NvBool nvDPResume(NVDPLibConnectorPtr pNVDpLibConnector, NvBool plugged);
-diff -r a/src/nvidia-modeset/os-interface/include/nvidia-modeset-os-interface.h b/src/nvidia-modeset/os-interface/include/nvidia-modeset-os-interface.h
---- a/src/nvidia-modeset/os-interface/include/nvidia-modeset-os-interface.h	2026-12-22 18:51:55.728786569 -0600
-+++ b/src/nvidia-modeset/os-interface/include/nvidia-modeset-os-interface.h	2026-12-22 19:38:55.885989289 -0600
+diff -ruN a/src/nvidia-modeset/os-interface/include/nvidia-modeset-os-interface.h b/src/nvidia-modeset/os-interface/include/nvidia-modeset-os-interface.h
+--- a/src/nvidia-modeset/os-interface/include/nvidia-modeset-os-interface.h	2026-12-31 09:56:22.467010334 -0600
++++ b/src/nvidia-modeset/os-interface/include/nvidia-modeset-os-interface.h	2026-12-31 09:56:22.537011747 -0600
 @@ -130,6 +130,8 @@
  NvBool nvkms_enable_overlay_layers(void);
  NvBool nvkms_opportunistic_flip_sync(void);
@@ -74,19 +76,78 @@ diff -r a/src/nvidia-modeset/os-interface/include/nvidia-modeset-os-interface.h 
  void nvkms_extcon_report_hdmi(NvBool state);
  void nvkms_extcon_report_hdmi_audio(NvBool state);
  
-diff -r a/src/nvidia-modeset/src/dp/nvdp-connector.cpp b/src/nvidia-modeset/src/dp/nvdp-connector.cpp
---- a/src/nvidia-modeset/src/dp/nvdp-connector.cpp	2026-12-22 18:51:55.728786569 -0600
-+++ b/src/nvidia-modeset/src/dp/nvdp-connector.cpp	2026-12-22 21:29:24.550631880 -0600
-@@ -845,6 +845,92 @@
+diff -ruN a/src/nvidia-modeset/src/dp/nvdp-connector.cpp b/src/nvidia-modeset/src/dp/nvdp-connector.cpp
+--- a/src/nvidia-modeset/src/dp/nvdp-connector.cpp	2026-12-31 09:56:22.487010738 -0600
++++ b/src/nvidia-modeset/src/dp/nvdp-connector.cpp	2026-12-31 09:56:22.577012556 -0600
+@@ -32,7 +32,8 @@
+ #include "nvkms-modeset.h"
+ #include "nvkms-utils.h"
+ #include "nvkms-rmapi.h"
++#include "nvkms-rm.h"
+ #include "nvkms-private.h"
+ #include "nvkms-prealloc.h"
+ 
+ #include <dp_connector.h>
+@@ -140,10 +141,14 @@
+     c->notifyShortPulse();
+ }
+ 
++static void nvDPCancelPsrPrTimer(NVDPLibConnectorPtr pDpLibConnector);
++
+ void nvDPDestroyConnector(NVDPLibConnectorPtr pNVDpLibConnector)
+ {
+     if (!pNVDpLibConnector) return;
+ 
++    nvDPCancelPsrPrTimer(pNVDpLibConnector);
++
+     if (pNVDpLibConnector->connector) {
+         pNVDpLibConnector->connector->destroy();
+     }
+@@ -845,6 +850,334 @@
      pDpLibConnector->headMask &= ~NVBIT(head);
  }
  
++#define NV_DP_PSR_PR_SETTLE_USEC (2000000ULL)
++
++static NvBool nvDPDispHasActiveExternalConnector(NVDispEvoPtr pDispEvo)
++{
++    NVConnectorEvoPtr pConn;
++
++    if (pDispEvo == NULL) {
++        return FALSE;
++    }
++
++    FOR_ALL_EVO_CONNECTORS(pConn, pDispEvo) {
++        if (nvConnectorIsInternal(pConn)) {
++            continue;
++        }
++        if (nvIsConnectorActiveEvo(pConn) ||
++            (pConn->pDpLibConnector != NULL &&
++             pConn->pDpLibConnector->headMask != 0)) {
++            return TRUE;
++        }
++    }
++
++    return FALSE;
++}
++
++static void nvDPCancelPsrPrTimer(NVDPLibConnectorPtr pDpLibConnector)
++{
++    if (pDpLibConnector != NULL &&
++        pDpLibConnector->psrPrEnableTimer != NULL) {
++        nvkms_free_timer(pDpLibConnector->psrPrEnableTimer);
++        pDpLibConnector->psrPrEnableTimer = NULL;
++    }
++}
++
 +static void nvDPConfigurePsrPr(NVDPLibConnectorPtr pDpLibConnector,
 +                               NvBool enable)
 +{
 +    const NVConnectorEvoRec *pConnectorEvo;
-+    const NVDispEvoRec *pDispEvo;
++    NVDispEvoPtr pDispEvo;
++    NVDevEvoPtr pDevEvo;
 +    DisplayPort::Connector *connector;
++    NvBool anyEnabled = FALSE;
 +
 +    if (pDpLibConnector == NULL) {
 +        return;
@@ -95,9 +156,19 @@ diff -r a/src/nvidia-modeset/src/dp/nvdp-connector.cpp b/src/nvidia-modeset/src/
 +    if (!nvConnectorIsInternal(pConnectorEvo)) {
 +        return;
 +    }
++    if (enable && pDpLibConnector->psrPrEnabled) {
++        return;
++    }
++    if (!enable && !pDpLibConnector->psrPrEnabled) {
++        return;
++    }
 +    pDispEvo = pConnectorEvo->pDispEvo;
++    pDevEvo = pDispEvo->pDevEvo;
 +    connector = pDpLibConnector->connector;
 +    if (connector == NULL) {
++        if (!enable) {
++            pDpLibConnector->psrPrEnabled = FALSE;
++        }
 +        return;
 +    }
 +
@@ -124,11 +195,37 @@ diff -r a/src/nvidia-modeset/src/dp/nvdp-connector.cpp b/src/nvidia-modeset/src/
 +                    prcfg.bEnableSelectiveUpdate = false;
 +                    prcfg.bSuRegionEarlyTpEnable = false;
 +                }
++                if (!enable) {
++                    nvRMSyncEvoChannel(pDevEvo, pDevEvo->core, __LINE__);
++                }
 +                if (dev->setPanelReplayConfig(prcfg)) {
++                    if (!enable) {
++                        PanelReplayStatus prStatus = { };
++                        NvBool exited = FALSE;
++                        NvU32 tries;
++
++                        for (tries = 0; tries < 10; tries++) {
++                            if (dev->getPanelReplayStatus(&prStatus) &&
++                                prStatus.prState == PanelReplay_Inactive) {
++                                exited = TRUE;
++                                break;
++                            }
++                            nvkms_usleep(5000);
++                        }
++                        if (!exited) {
++                            nvEvoLogDisp(pDispEvo, EVO_LOG_WARN,
++                                         "DP: Panel Replay exit timed out (state=%u)",
++                                         (unsigned) prStatus.prState);
++                        }
++                        nvRMSyncEvoChannel(pDevEvo, pDevEvo->core, __LINE__);
++                    }
 +                    nvEvoLogDisp(pDispEvo, EVO_LOG_INFO,
 +                                 "DP: %s Panel Replay on internal panel",
 +                                 enable ? "enabled" : "disabled");
 +                    prEnabled = enable;
++                    if (enable) {
++                        anyEnabled = TRUE;
++                    }
 +                } else {
 +                    nvEvoLogDisp(pDispEvo, EVO_LOG_WARN,
 +                                 "DP: failed to %s Panel Replay",
@@ -157,6 +254,9 @@ diff -r a/src/nvidia-modeset/src/dp/nvdp-connector.cpp b/src/nvidia-modeset/src/
 +                nvEvoLogDisp(pDispEvo, EVO_LOG_INFO,
 +                             "DP: %s PSR on internal panel",
 +                             enable ? "enabled" : "disabled");
++                if (enable) {
++                    anyEnabled = TRUE;
++                }
 +            } else {
 +                nvEvoLogDisp(pDispEvo, EVO_LOG_WARN,
 +                             "DP: failed to %s PSR",
@@ -165,30 +265,128 @@ diff -r a/src/nvidia-modeset/src/dp/nvdp-connector.cpp b/src/nvidia-modeset/src/
 +        }
 +    }
 +
++    pDpLibConnector->psrPrEnabled = enable ? anyEnabled : FALSE;
 +}
 +
- /*
-  * Handles DP stream programming requires to be done before committing MODESET
-  * update. The function should be called for each of affected(change in
-@@ -882,6 +970,67 @@
-     }
- 
-     connector->dpPreModeset(preModesetParams);
++static NvBool nvDPCanEnablePsrPr(const NVDPLibConnectorRec *pDpLibConnector)
++{
++    const NVConnectorEvoRec *pConnectorEvo;
 +
-+    if ((oldHeadMask & ~newHeadMask) != 0x0) {
++    if (pDpLibConnector == NULL) {
++        return FALSE;
++    }
++    if (!nvkms_enable_panel_replay() && !nvkms_enable_psr()) {
++        return FALSE;
++    }
++    pConnectorEvo = pDpLibConnector->pConnectorEvo;
++    if (pConnectorEvo == NULL || !nvConnectorIsInternal(pConnectorEvo)) {
++        return FALSE;
++    }
++    if (!pDpLibConnector->isActive ||
++        pDpLibConnector->headMask == 0 ||
++        pDpLibConnector->psrPrPanelPowerOff) {
++        return FALSE;
++    }
++    if (nvDPDispHasActiveExternalConnector(pConnectorEvo->pDispEvo)) {
++        return FALSE;
++    }
++    return TRUE;
++}
++
++static void nvDPPsrPrEnableTimerProc(void *dataPtr, NvU32 dataU32)
++{
++    NVDPLibConnectorPtr pDpLibConnector = (NVDPLibConnectorPtr) dataPtr;
++
++    (void) dataU32;
++
++    if (pDpLibConnector == NULL) {
++        return;
++    }
++
++    nvDPCancelPsrPrTimer(pDpLibConnector);
++
++    if (nvDPCanEnablePsrPr(pDpLibConnector)) {
++        nvDPConfigurePsrPr(pDpLibConnector, TRUE);
++    }
++}
++
++static void nvDPSchedulePsrPrEnable(NVDPLibConnectorPtr pDpLibConnector)
++{
++    if (pDpLibConnector == NULL) {
++        return;
++    }
++
++    nvDPCancelPsrPrTimer(pDpLibConnector);
++
++    if (!nvDPCanEnablePsrPr(pDpLibConnector) ||
++        pDpLibConnector->psrPrEnabled) {
++        return;
++    }
++
++    pDpLibConnector->psrPrEnableTimer =
++        nvkms_alloc_timer(nvDPPsrPrEnableTimerProc,
++                          pDpLibConnector,
++                          0,
++                          NV_DP_PSR_PR_SETTLE_USEC);
++}
++
++void nvDPPreDispModesetPsrPr(NVDispEvoPtr pDispEvo)
++{
++    NVConnectorEvoPtr pConnectorEvo;
++
++    if (pDispEvo == NULL) {
++        return;
++    }
++
++    FOR_ALL_EVO_CONNECTORS(pConnectorEvo, pDispEvo) {
++        NVDPLibConnectorPtr pDpLibConnector = pConnectorEvo->pDpLibConnector;
++
++        if (!nvConnectorIsInternal(pConnectorEvo) || pDpLibConnector == NULL) {
++            continue;
++        }
++        nvDPCancelPsrPrTimer(pDpLibConnector);
 +        nvDPConfigurePsrPr(pDpLibConnector, FALSE);
 +    }
 +}
 +
-+
-+void nvDPEnablePsrPr(NVDPLibConnectorPtr pDpLibConnector)
++void nvDPPostDispModesetPsrPr(NVDispEvoPtr pDispEvo)
 +{
-+    nvDPConfigurePsrPr(pDpLibConnector, TRUE);
++    NVConnectorEvoPtr pConnectorEvo;
++
++    if (pDispEvo == NULL) {
++        return;
++    }
++
++    FOR_ALL_EVO_CONNECTORS(pConnectorEvo, pDispEvo) {
++        NVDPLibConnectorPtr pDpLibConnector = pConnectorEvo->pDpLibConnector;
++
++        if (!nvConnectorIsInternal(pConnectorEvo) || pDpLibConnector == NULL) {
++            continue;
++        }
++        if (nvDPCanEnablePsrPr(pDpLibConnector)) {
++            nvDPSchedulePsrPrEnable(pDpLibConnector);
++        } else {
++            nvDPCancelPsrPrTimer(pDpLibConnector);
++            nvDPConfigurePsrPr(pDpLibConnector, FALSE);
++        }
++    }
 +}
 +
-+void nvDPDisablePsrPr(NVDPLibConnectorPtr pDpLibConnector)
++void nvDPDeviceNotifyPowerStatePsrPr(NVDPLibConnectorPtr pDpLibConnector,
++                                     NvBool on)
 +{
-+    nvDPConfigurePsrPr(pDpLibConnector, FALSE);
++    if (pDpLibConnector == NULL) {
++        return;
++    }
++
++    pDpLibConnector->psrPrPanelPowerOff = on ? FALSE : TRUE;
++
++    if (!on) {
++        nvDPCancelPsrPrTimer(pDpLibConnector);
++        nvDPConfigurePsrPr(pDpLibConnector, FALSE);
++    } else {
++        nvDPSchedulePsrPrEnable(pDpLibConnector);
++    }
 +}
 +
 +NvBool nvDPIsPanelReplaySupported(NVDPLibConnectorPtr pDpLibConnector)
@@ -235,23 +433,54 @@ diff -r a/src/nvidia-modeset/src/dp/nvdp-connector.cpp b/src/nvidia-modeset/src/
 +    }
 +    connector->readPsrCapabilities(&psrCaps);
 +    return (psrCaps.psrVersion != 0) ? TRUE : FALSE;
- }
- 
- /*
-@@ -930,6 +1079,10 @@
-             }
-         }
-     }
++}
 +
-+    if ((newHeadMask & ~oldHeadMask) != 0x0) {
-+        nvDPConfigurePsrPr(pDpLibConnector, TRUE);
-+    }
- }
+ /*
+  * Handles DP stream programming requires to be done before committing MODESET
+  * update. The function should be called for each of affected(change in
+@@ -939,10 +1272,14 @@
+     const NVDispEvoRec *pDispEvo = pConnectorEvo->pDispEvo;
+     const NVDevEvoRec *pDevEvo = pDispEvo->pDevEvo;
  
- void nvDPPause(NVDPLibConnectorPtr pNVDpLibConnector)
-diff -r a/src/nvidia-modeset/src/dp/nvdp-device.cpp b/src/nvidia-modeset/src/dp/nvdp-device.cpp
---- a/src/nvidia-modeset/src/dp/nvdp-device.cpp	2026-12-22 20:36:53.886556961 -0600
-+++ b/src/nvidia-modeset/src/dp/nvdp-device.cpp	2026-12-22 21:18:41.317151352 -0600
++    nvDPCancelPsrPrTimer(pNVDpLibConnector);
++
+     if (!pNVDpLibConnector->isActive) {
+         return;
+     }
+ 
++    nvDPConfigurePsrPr(pNVDpLibConnector, FALSE);
++
+     if (pDevEvo->skipConsoleRestore && pNVDpLibConnector->headMask != 0) {
+         /* Clear vbios DisplayPort RAD scratch registers, see bug 200471345 */
+ 
+@@ -1106,6 +1443,8 @@
+     }
+ 
+     pNVDpLibConnector->isActive = true;
++    pNVDpLibConnector->psrPrPanelPowerOff = FALSE;
++    nvDPSchedulePsrPrEnable(pNVDpLibConnector);
+     return TRUE;
+ 
+ failed:
+diff -ruN a/src/nvidia-modeset/src/dp/nvdp-connector-event-sink.hpp b/src/nvidia-modeset/src/dp/nvdp-connector-event-sink.hpp
+--- a/src/nvidia-modeset/src/dp/nvdp-connector-event-sink.hpp	2026-12-31 09:56:22.497010939 -0600
++++ b/src/nvidia-modeset/src/dp/nvdp-connector-event-sink.hpp	2026-12-31 09:56:22.537011747 -0600
+@@ -89,6 +89,12 @@
+     // If so link is being driven by HDMI/DVI and avoid LT etc on DP
+     // link of the connector
+     NvBool linkHandoffEnabled;
++
++    // Dynamic eDP PSR / Panel Replay state (debounced post-modeset enable,
++    // gated off whenever an external display is active or panel is powered off).
++    nvkms_timer_handle_t *psrPrEnableTimer;
++    NvBool psrPrEnabled;
++    NvBool psrPrPanelPowerOff;
+ };
+ 
+ struct _nv_dplibdevice {
+diff -ruN a/src/nvidia-modeset/src/dp/nvdp-device.cpp b/src/nvidia-modeset/src/dp/nvdp-device.cpp
+--- a/src/nvidia-modeset/src/dp/nvdp-device.cpp	2026-12-31 09:56:22.507011142 -0600
++++ b/src/nvidia-modeset/src/dp/nvdp-device.cpp	2026-12-31 09:56:22.537011747 -0600
 @@ -22,6 +22,7 @@
   */
  
@@ -260,17 +489,40 @@ diff -r a/src/nvidia-modeset/src/dp/nvdp-device.cpp b/src/nvidia-modeset/src/dp/
  #include "nvdp-connector-event-sink.hpp"
  #include "dp/nvdp-connector-event-sink.h"
  
-@@ -45,7 +46,13 @@
+@@ -45,7 +46,15 @@
      DisplayPort::Device *device = pDpyEvo->dp.pDpLibDevice->device;
  
      nvRMSyncEvoChannel(pDevEvo, pDevEvo->core, __LINE__);
 +    if (!on && pDpyEvo->pConnectorEvo->pDpLibConnector != NULL) {
-+        nvDPDisablePsrPr(pDpyEvo->pConnectorEvo->pDpLibConnector);
++        nvDPDeviceNotifyPowerStatePsrPr(pDpyEvo->pConnectorEvo->pDpLibConnector,
++                                        FALSE);
 +    }
      device->setPanelPowerParams(on, on);
 +    if (on && pDpyEvo->pConnectorEvo->pDpLibConnector != NULL) {
-+        nvDPEnablePsrPr(pDpyEvo->pConnectorEvo->pDpLibConnector);
++        nvDPDeviceNotifyPowerStatePsrPr(pDpyEvo->pConnectorEvo->pDpLibConnector,
++                                        TRUE);
 +    }
  
      /*
       * WAR: Some monitors clear the MSA_TIMING_PAR_IGNORE_EN bit in the
+diff -ruN a/src/nvidia-modeset/src/nvkms-modeset.c b/src/nvidia-modeset/src/nvkms-modeset.c
+--- a/src/nvidia-modeset/src/nvkms-modeset.c	2026-12-31 09:56:22.527011546 -0600
++++ b/src/nvidia-modeset/src/nvkms-modeset.c	2026-12-31 09:56:22.577012556 -0600
+@@ -2446,6 +2446,8 @@
+ {
+     const NVDevEvoRec *pDevEvo = pDispEvo->pDevEvo;
+ 
++    nvDPPreDispModesetPsrPr(pDispEvo);
++
+     for (NvU32 head = 0; head < pDevEvo->numHeads; head++) {
+         nvEvoPreModesetRegisterFlipOccurredEvent(pDispEvo, head,
+             modesetUpdateState);
+@@ -2498,6 +2500,8 @@
+         }
+     }
+ 
++    nvDPPostDispModesetPsrPr(pDispEvo);
++
+     for (NvU32 head = 0; head < pDevEvo->numHeads; head++) {
+         nvEvoPostModesetUnregisterFlipOccurredEvent(pDispEvo, head,
+             modesetUpdateState);

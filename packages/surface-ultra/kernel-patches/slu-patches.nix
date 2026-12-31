@@ -209,6 +209,18 @@ let
       enable = enableMt8901Platform;
       comment = "thunderbolt-platform: report IOMMU DMA protection for N1x (omarchy 1089, prereq for 0046/1105)";
     };
+    "0057-thunderbolt-n1x-retry-dp-in-after-dprx-failure.patch" = {
+      enable = enableMt8901Platform;
+      comment = "thunderbolt: retry N1x host DP IN adapters after a DPRX negotiation failure (omarchy 1082)";
+    };
+    "0058-thunderbolt-n1x-space-out-dp-tunnel-teardowns.patch" = {
+      enable = enableMt8901Platform;
+      comment = "thunderbolt: space out N1x DP tunnel teardowns by 100 ms so GPU handles both HPD drops (omarchy 1086)";
+    };
+    "0059-pci-skip-disconnected-ext-cap-and-restore.patch" = {
+      enable = true;
+      comment = "PCI: break on 0xffffffff in PCI_FIND_NEXT_EXT_CAP and skip pci_restore_state when disconnected (fixes 23.1 s SCHED_FIFO irq/pciehp spin on TB4 dock unplug)";
+    };
     "0003-surface_aggregator_registry-MSHW0733.patch" = {
       enable = !enableMt8901Platform;
       comment = "SSAM platform hub entry for Surface Laptop Ultra (battery + AC); disabled until the NVDA0240 transport is integrated";
