@@ -1,0 +1,72 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kyle Petryszak <6314611+ProjectInitiative@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 11:04:00 -0600
+Subject: [PATCH] thunderbolt: retry N1x host DP IN adapters when a switch is approved
+
+When thunderbolt/thunderbolt_platform load in stage-1 initrd (e.g. so a
+docked USB keyboard works at the LUKS passphrase prompt), the dock's DP
+tunnels time out DPRX negotiation before the GPU driver loads in stage 2.
+That removes the N1x host router's DP IN adapters from dp_resources while
+leaving the dock's DP OUT adapters queued.
+
+Patch 0057 (omarchy 1082) re-offers dropped host DP IN adapters when a DP
+OUT adapter reports a hotplug, but a dock that was already connected since
+stage 1 sends no new DP OUT hotplug once the GPU driver loads. Instead,
+boltd authorizes the dock in stage 2, invoking tb_tunnel_pci() with tb->lock
+held.
+
+Have tb_retry_host_dp_in() return whether any host DP IN adapter was
+re-offered, and invoke it plus tb_tunnel_dp() at the end of tb_tunnel_pci().
+During normal hotplugs (where host DP IN adapters are already active or in
+dp_resources) this is a no-op; after a stage-1 initrd boot it automatically
+brings docked displays up when boltd authorizes the dock.
+---
+ drivers/thunderbolt/tb.c | 14 +++++++++++---
+ 1 file changed, 11 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/thunderbolt/tb.c b/drivers/thunderbolt/tb.c
+index 1111111..2222222 100644
+--- a/drivers/thunderbolt/tb.c
++++ b/drivers/thunderbolt/tb.c
+@@ -2251,14 +2251,15 @@ static void tb_dp_resource_unavailable(struct tb *tb, struct tb_port *port,
+  * off the DP resources until it reports a hotplug. Host router DP IN
+  * adapters that never do get another chance when a monitor is plugged in.
+  */
+-static void tb_retry_host_dp_in(struct tb *tb)
++static bool tb_retry_host_dp_in(struct tb *tb)
+ {
+ 	struct tb_cm *tcm = tb_priv(tb);
+ 	struct tb_switch *sw = tb->root_switch;
+ 	struct tb_port *port;
++	bool added = false;
+ 
+ 	if (!(sw->quirks & QUIRK_DP_IN_RETRY))
+-		return;
++		return false;
+ 
+ 	tb_switch_for_each_port(sw, port) {
+ 		if (!tb_port_is_dpin(port) || !list_empty(&port->list))
+@@ -2269,7 +2270,10 @@ static void tb_retry_host_dp_in(struct tb *tb)
+ 
+ 		tb_port_dbg(port, "DP IN resource available again\n");
+ 		list_add_tail(&port->list, &tcm->dp_resources);
++		added = true;
+ 	}
++
++	return added;
+ }
+ 
+ static void tb_dp_resource_available(struct tb *tb, struct tb_port *port)
+@@ -2382,6 +2386,10 @@ static int tb_tunnel_pci(struct tb *tb, struct tb_switch *sw)
+ 		tb_sw_warn(sw, "failed to connect xHCI\n");
+ 
+ 	list_add_tail(&tunnel->list, &tcm->tunnel_list);
++
++	if (tb_retry_host_dp_in(tb))
++		tb_tunnel_dp(tb);
++
+ 	return 0;
+ }
+ 
+-- 
+2.56.0

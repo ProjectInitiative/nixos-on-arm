@@ -221,6 +221,10 @@ let
       enable = true;
       comment = "PCI: break on 0xffffffff in PCI_FIND_NEXT_EXT_CAP and skip pci_restore_state when disconnected (fixes 23.1 s SCHED_FIFO irq/pciehp spin on TB4 dock unplug)";
     };
+    "0060-thunderbolt-n1x-retry-dp-in-on-pci-approve.patch" = {
+      enable = enableMt8901Platform;
+      comment = "thunderbolt: retry dropped N1x host DP IN adapters in tb_tunnel_pci() on switch approval so stage-1 initrd thunderbolt + stage-2 displays both work without replug";
+    };
     "0003-surface_aggregator_registry-MSHW0733.patch" = {
       enable = !enableMt8901Platform;
       comment = "SSAM platform hub entry for Surface Laptop Ultra (battery + AC); disabled until the NVDA0240 transport is integrated";
