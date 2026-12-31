@@ -1,0 +1,95 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kyle Petryszak <6314611+ProjectInitiative@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 11:36:00 -0600
+Subject: [PATCH] thunderbolt: avoid starving the second DP tunnel on a 40 Gb/s link
+
+When two DP monitors come up behind a 40 Gb/s USB4 dock at the same time
+(cold boot via stage-1 initrd + 0060, or suspend->plug->wake where both
+DP OUT HPDs arrive back-to-back), the first tunnel (0:5 <-> 1:14) starts
+with DP_REMOTE_CAP set to HBR3 x4 (25920 Mb/s) while DPRX negotiation runs
+asynchronously.
+
+If the second tunnel (0:6 <-> 1:13) is established before the first tunnel's
+DPRX negotiation finishes, tb_dp_consumed_bandwidth() falls back to reading
+the first tunnel's DP_REMOTE_CAP (25920 Mb/s) even when DP_LOCAL_CAP has
+already dropped to HBR2 x4 (17280 Mb/s). On a 36000 Mb/s link with 1350 Mb/s
+reserved for USB3, that leaves only 8730 Mb/s for the second tunnel, so
+tb_dp_reduce_bandwidth() drops it from HBR2 x4 (17280 Mb/s) down to HBR x4
+(8640 Mb/s) and caps a 2560x1440 monitor at 1920x1080 until a live replug.
+
+Two minimal fixes remove the race:
+1. In tb_tunnel_one_dp(), if no DP tunnel is active yet and another unused
+   DP OUT adapter is already queued in dp_resources, cap available_down to
+   available_down / 2 when that still leaves >= 17280 Mb/s (HBR2 x4).
+   Single-monitor setups keep the full 25920 Mb/s (HBR3 x4).
+2. In tb_dp_consumed_bandwidth(), while waiting for DPRX to complete, clamp
+   the fallback DP_REMOTE_CAP bandwidth by DP_LOCAL_CAP (a DP IN adapter
+   cannot consume more than its own local capability).
+---
+ drivers/thunderbolt/tb.c     | 21 +++++++++++++++++++++
+ drivers/thunderbolt/tunnel.c | 11 ++++++++++-
+ 2 files changed, 31 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/thunderbolt/tb.c b/drivers/thunderbolt/tb.c
+index 1111111..2222222 100644
+--- a/drivers/thunderbolt/tb.c
++++ b/drivers/thunderbolt/tb.c
+@@ -2069,6 +2069,27 @@ static void tb_tunnel_one_dp(struct tb *tb, struct tb_port *in,
+ 	tb_dbg(tb, "available bandwidth for new DP tunnel %u/%u Mb/s\n",
+ 	       available_up, available_down);
+ 
++	/*
++	 * When a second unused DP OUT adapter is already waiting on the same
++	 * link (e.g. cold boot or simultaneous wake), split available_down
++	 * fairly if each tunnel still gets at least HBR2 x4 (17280 Mb/s).
++	 * Otherwise the first tunnel grabs HBR3 x4 (25920 Mb/s) while its
++	 * DPRX runs asynchronously, leaving only ~8730 Mb/s for the second
++	 * tunnel and forcing it down to HBR x4 (8640 Mb/s).
++	 */
++	if (available_down >= 34560 && !tb_find_tunnel(tb, TB_TUNNEL_DP, NULL, NULL)) {
++		struct tb_port *p;
++
++		list_for_each_entry(p, &tcm->dp_resources, list) {
++			if (tb_port_is_dpout(p) && p != out && !tb_port_is_enabled(p)) {
++				available_down /= 2;
++				tb_dbg(tb, "splitting DP bandwidth for pending %llx:%u -> %u Mb/s\n",
++				       tb_route(p->sw), p->port, available_down);
++				break;
++			}
++		}
++	}
++
+ 	tunnel = tb_tunnel_alloc_dp(tb, in, out, link_nr, available_up,
+ 				    available_down, tb_dp_tunnel_active, tb);
+ 	if (!tunnel) {
+diff --git a/drivers/thunderbolt/tunnel.c b/drivers/thunderbolt/tunnel.c
+index 1111111..2222222 100644
+--- a/drivers/thunderbolt/tunnel.c
++++ b/drivers/thunderbolt/tunnel.c
+@@ -1412,13 +1412,22 @@ static int tb_dp_consumed_bandwidth(struct tb_tunnel *tunnel, int *consumed_up,
+ 			if (ret == -ETIMEDOUT) {
+ 				/*
+ 				 * While we wait for DPRX complete the
+-				 * tunnel consumes as much as it had
+-				 * been reserved initially.
++				 * tunnel consumes no more than the minimum
++				 * of its remote and local capabilities.
+ 				 */
+ 				ret = tb_dp_read_cap(tunnel, DP_REMOTE_CAP,
+ 						     &rate, &lanes);
+ 				if (ret)
+ 					return ret;
++				{
++					u32 local_rate = 0, local_lanes = 0;
++
++					if (!tb_dp_read_cap(tunnel, DP_LOCAL_CAP,
++							    &local_rate, &local_lanes)) {
++						rate = min(rate, local_rate);
++						lanes = min(lanes, local_lanes);
++					}
++				}
+ 			} else {
+ 				return ret;
+ 			}
+-- 
+2.56.0

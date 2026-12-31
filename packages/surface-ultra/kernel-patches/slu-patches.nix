@@ -225,6 +225,10 @@ let
       enable = enableMt8901Platform;
       comment = "thunderbolt: retry dropped N1x host DP IN adapters in tb_tunnel_pci() on switch approval so stage-1 initrd thunderbolt + stage-2 displays both work without replug";
     };
+    "0061-thunderbolt-n1x-fair-dual-dp-bandwidth.patch" = {
+      enable = enableMt8901Platform;
+      comment = "thunderbolt: split available_down when a second DP OUT is already waiting and clamp pre-DPRX consumed bandwidth by DP_LOCAL_CAP (prevents second 2560x1440 monitor dropping to HBR x4 / 1920x1080)";
+    };
     "0003-surface_aggregator_registry-MSHW0733.patch" = {
       enable = !enableMt8901Platform;
       comment = "SSAM platform hub entry for Surface Laptop Ultra (battery + AC); disabled until the NVDA0240 transport is integrated";
